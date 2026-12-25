@@ -1,12 +1,14 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
+import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/money/money.dart';
 import '../../../core/share/bill_receipt.dart';
 import '../../../data/database/app_database.dart';
+import '../../../l10n/app_localizations.dart';
 
 /// Khata / Udhaar screen matching Stitch "Khata — Udhaar".
 class KhataScreen extends ConsumerWidget {
@@ -14,7 +16,8 @@ class KhataScreen extends ConsumerWidget {
 
   Future<void> _recordEntryDialog(
     BuildContext context,
-    WidgetRef ref, {
+    WidgetRef ref,
+    AppLocalizations l10n, {
     Customer? customer,
     required String entryType,
   }) async {
@@ -26,7 +29,7 @@ class KhataScreen extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
-          entryType == 'payment' ? 'Record payment' : 'Add credit (Udhaar)',
+          entryType == 'payment' ? l10n.recordPayment : l10n.addCreditUdhaar,
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -34,7 +37,7 @@ class KhataScreen extends ConsumerWidget {
             if (customer == null) ...[
               TextField(
                 controller: nameCtrl,
-                decoration: const InputDecoration(labelText: 'Customer name'),
+                decoration: InputDecoration(labelText: l10n.customerName),
               ),
               const SizedBox(height: TijoriSpacing.sm),
             ],
@@ -43,19 +46,19 @@ class KhataScreen extends ConsumerWidget {
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
-              decoration: const InputDecoration(labelText: 'Amount (₹)'),
+              decoration: InputDecoration(labelText: l10n.amountLabel),
             ),
             const SizedBox(height: TijoriSpacing.sm),
             TextField(
               controller: noteCtrl,
-              decoration: const InputDecoration(labelText: 'Note (optional)'),
+              decoration: InputDecoration(labelText: l10n.noteOptional),
             ),
           ],
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
+            child: Text(l10n.cancel),
           ),
           ElevatedButton(
             onPressed: () async {
@@ -76,7 +79,7 @@ class KhataScreen extends ConsumerWidget {
               );
               if (ctx.mounted) Navigator.pop(ctx);
             },
-            child: const Text('Save'),
+            child: Text(l10n.save),
           ),
         ],
       ),
@@ -88,23 +91,25 @@ class KhataScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
     final customers = ref.watch(customersStreamProvider).value ?? const [];
-    final shopName =
+    final rawShopName =
         ref.watch(settingsStreamProvider).value?.shopName ??
         'Shree Ganesh Kirana';
+    final shopName = CatalogLocalizer.shopName(l10n, rawShopName);
     final totalDue = customers.fold(0, (sum, c) => sum + c.balanceDuePaise);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Khata'),
+        title: Text(l10n.navKhata),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: TijoriSpacing.md),
             child: OutlinedButton.icon(
               onPressed: () =>
-                  _recordEntryDialog(context, ref, entryType: 'udhaar'),
+                  _recordEntryDialog(context, ref, l10n, entryType: 'udhaar'),
               icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Add credit'),
+              label: Text(l10n.addCredit),
             ),
           ),
         ],
@@ -113,7 +118,6 @@ class KhataScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.all(TijoriSpacing.md),
           children: [
-            // Total due hero card
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(TijoriSpacing.md),
@@ -123,9 +127,13 @@ class KhataScreen extends ConsumerWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Total due', style: TijoriText.labelMd(context)),
+                        Text(l10n.totalDue, style: TijoriText.labelMd(context)),
                         Text(
-                          '${customers.where((c) => c.balanceDuePaise > 0).length} customers',
+                          l10n.customerCount(
+                            customers
+                                .where((c) => c.balanceDuePaise > 0)
+                                .length,
+                          ),
                           style: TijoriText.labelSm(context),
                         ),
                       ],
@@ -153,7 +161,7 @@ class KhataScreen extends ConsumerWidget {
                 child: Padding(
                   padding: const EdgeInsets.all(TijoriSpacing.lg),
                   child: Text(
-                    'No customers yet. Add credit to start a khata.',
+                    l10n.noCustomersYet,
                     textAlign: TextAlign.center,
                     style: TijoriText.body(context)
                         .copyWith(color: TijoriColors.muted),
@@ -183,8 +191,12 @@ class KhataScreen extends ConsumerWidget {
                                   const SizedBox(height: TijoriSpacing.xs),
                                   Text(
                                     customers[i].balanceDuePaise > 0
-                                        ? '${formatInr(customers[i].balanceDuePaise)} due'
-                                        : 'Settled',
+                                        ? l10n.dueAmount(
+                                            formatInr(
+                                              customers[i].balanceDuePaise,
+                                            ),
+                                          )
+                                        : l10n.settled,
                                     style: TijoriText.headlineSm(context)
                                         .copyWith(
                                           color:
@@ -199,10 +211,11 @@ class KhataScreen extends ConsumerWidget {
                             ),
                             if (customers[i].balanceDuePaise > 0) ...[
                               IconButton.outlined(
-                                tooltip: 'Record payment',
+                                tooltip: l10n.recordPayment,
                                 onPressed: () => _recordEntryDialog(
                                   context,
                                   ref,
+                                  l10n,
                                   customer: customers[i],
                                   entryType: 'payment',
                                 ),
@@ -222,7 +235,7 @@ class KhataScreen extends ConsumerWidget {
                                   Icons.chat_bubble_outline_rounded,
                                   size: 18,
                                 ),
-                                label: const Text('Remind'),
+                                label: Text(l10n.remind),
                               ),
                             ],
                           ],
@@ -237,7 +250,7 @@ class KhataScreen extends ConsumerWidget {
             OutlinedButton.icon(
               onPressed: () => context.push('/listening?mode=add_udhaar'),
               icon: const Icon(Icons.mic_rounded),
-              label: const Text('Add udhaar by voice (Demo)'),
+              label: Text(l10n.addUdhaarByVoiceDemo),
             ),
           ],
         ),

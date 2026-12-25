@@ -69,6 +69,14 @@ abstract final class TijoriText {
   static const List<String> _indicFallbacks = [
     'Noto Sans Devanagari',
     'Noto Sans Gujarati',
+    'Noto Sans Bengali',
+    'Noto Sans Tamil',
+    'Noto Sans Telugu',
+    'Noto Sans Kannada',
+    'Noto Sans Malayalam',
+    'Noto Sans Gurmukhi',
+    'Noto Sans Oriya',
+    'Noto Sans Arabic',
     'sans-serif',
   ];
 

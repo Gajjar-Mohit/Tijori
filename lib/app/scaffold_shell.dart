@@ -1,6 +1,7 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../l10n/app_localizations.dart';
 import '../shared/widgets/voice_dial.dart';
 import 'theme.dart';
 
@@ -20,6 +21,7 @@ class ScaffoldShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final current = navigationShell.currentIndex;
+    final l10n = AppLocalizations.of(context)!;
     return Scaffold(
       body: navigationShell,
       bottomNavigationBar: SafeArea(
@@ -39,13 +41,13 @@ class ScaffoldShell extends StatelessWidget {
               children: [
                 _NavItem(
                   icon: Icons.storefront_rounded,
-                  label: 'Counter',
+                  label: l10n.navCounter,
                   selected: current == 0,
                   onTap: () => _goBranch(0),
                 ),
                 _NavItem(
                   icon: Icons.inventory_2_rounded,
-                  label: 'Stock',
+                  label: l10n.navStock,
                   selected: current == 1,
                   onTap: () => _goBranch(1),
                 ),
@@ -56,20 +58,20 @@ class ScaffoldShell extends StatelessWidget {
                       state: VoiceDialState.idle,
                       size: TijoriSpacing.dialSmall,
                       showGlow: false,
-                      semanticLabel: 'Speak to create a bill',
+                      semanticLabel: l10n.speakToCreateBill,
                       onTap: () => context.push('/listening'),
                     ),
                   ),
                 ),
                 _NavItem(
                   icon: Icons.menu_book_rounded,
-                  label: 'Khata',
+                  label: l10n.navKhata,
                   selected: current == 2,
                   onTap: () => _goBranch(2),
                 ),
                 _NavItem(
                   icon: Icons.receipt_long_rounded,
-                  label: 'Hisaab',
+                  label: l10n.navHisaab,
                   selected: current == 3,
                   onTap: () => _goBranch(3),
                 ),

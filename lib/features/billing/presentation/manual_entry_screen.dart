@@ -1,11 +1,13 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
+import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/money/money.dart';
 import '../../../core/units/units.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/bill_row.dart';
 import '../application/bill_draft_controller.dart';
 
@@ -33,13 +35,13 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
     super.dispose();
   }
 
-  void _addCustomItem() {
+  void _addCustomItem(AppLocalizations l10n) {
     final name = _nameCtrl.text.trim();
     final qtyInput = _qtyCtrl.text.trim();
     final amountPaise = parseRupeesToPaise(_amountCtrl.text);
 
     if (name.isEmpty) {
-      setState(() => _formError = 'Enter item name');
+      setState(() => _formError = l10n.enterItemNameError);
       return;
     }
     final lowerQty = qtyInput.toLowerCase();
@@ -48,17 +50,14 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
         : (lowerQty.contains('pc') ? MeasureUnit.count : MeasureUnit.weight);
     final baseQty = parseQuantityToBase(qtyInput, defaultUnit);
     if (baseQty == null || baseQty <= 0) {
-      setState(
-        () => _formError = 'Enter valid quantity (e.g. 2 kg, 500 g, 1 L)',
-      );
+      setState(() => _formError = l10n.enterValidQtyError);
       return;
     }
     if (amountPaise == null || amountPaise <= 0) {
-      setState(() => _formError = 'Enter valid total amount (e.g. 90)');
+      setState(() => _formError = l10n.enterValidAmountError);
       return;
     }
 
-    // Convert line amount to per-unit rate using our half-up rule so the row stays consistent.
     final ratePaise = defaultUnit == MeasureUnit.count
         ? roundHalfUpDiv(amountPaise, baseQty)
         : roundHalfUpDiv(amountPaise * defaultUnit.factor, baseQty);
@@ -81,12 +80,13 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final draft = ref.watch(billDraftControllerProvider);
     final products = ref.watch(productsStreamProvider).value ?? const [];
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Enter bill manually'),
+        title: Text(l10n.enterBillManually),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: TijoriSpacing.md),
@@ -94,7 +94,7 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text('Total', style: TijoriText.labelSm(context)),
+                Text(l10n.total, style: TijoriText.labelSm(context)),
                 Text(
                   formatInr(draft.totalPaise),
                   style: TijoriText.headlineSm(context)
@@ -115,7 +115,7 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
                   horizontal: TijoriSpacing.md,
                   vertical: TijoriSpacing.sm,
                 ),
-                decoration: BoxDecoration(
+                decoration: const BoxDecoration(
                   color: TijoriColors.warningSurface,
                   border: Border(
                     bottom: BorderSide(color: TijoriColors.warningBorder),
@@ -133,13 +133,13 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
                         ),
                         const SizedBox(width: TijoriSpacing.sm),
                         Text(
-                          'No internet · Manual entry',
+                          l10n.noInternetManualEntry,
                           style: TijoriText.labelMd(context)
                               .copyWith(color: TijoriColors.primary),
                         ),
                       ],
                     ),
-                    Text('Offline', style: TijoriText.labelSm(context)),
+                    Text(l10n.offline, style: TijoriText.labelSm(context)),
                   ],
                 ),
               ),
@@ -147,10 +147,9 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(TijoriSpacing.md),
                 children: [
-                  // Quick-tap catalog chips
                   if (products.isNotEmpty) ...[
                     Text(
-                      'Tap to add from stock',
+                      l10n.tapToAddFromStock,
                       style: TijoriText.labelMd(context),
                     ),
                     const SizedBox(height: TijoriSpacing.sm),
@@ -161,7 +160,7 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
                         for (final p in products)
                           ActionChip(
                             label: Text(
-                              '${p.name} · ${formatRate(p.sellingPricePaise, MeasureUnit.fromKey(p.unitKey).rateLabel)}',
+                              '${CatalogLocalizer.productName(l10n, p.name)} · ${formatRate(p.sellingPricePaise, MeasureUnit.fromKey(p.unitKey).rateLabel)}',
                               style: TijoriText.labelMd(context)
                                   .copyWith(color: TijoriColors.primary),
                             ),
@@ -179,7 +178,6 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
                     const SizedBox(height: TijoriSpacing.md),
                   ],
 
-                  // Current draft items
                   if (draft.lines.isNotEmpty) ...[
                     Card(
                       clipBehavior: Clip.antiAlias,
@@ -192,7 +190,10 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
                                 color: TijoriColors.hairline,
                               ),
                             BillRow(
-                              title: draft.lines[i].name,
+                              title: CatalogLocalizer.productName(
+                                l10n,
+                                draft.lines[i].name,
+                              ),
                               subtitle: formatQuantityByRate(
                                 baseQuantity: draft.lines[i].baseQuantity,
                                 ratePaise: draft.lines[i].unitPricePaise,
@@ -212,7 +213,6 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
                     const SizedBox(height: TijoriSpacing.md),
                   ],
 
-                  // Custom manual item form
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(TijoriSpacing.md),
@@ -220,14 +220,14 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            'Add new item',
+                            l10n.addNewItem,
                             style: TijoriText.titleMd(context),
                           ),
                           const SizedBox(height: TijoriSpacing.sm),
                           TextField(
                             controller: _nameCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Item name (e.g., Cheeni)',
+                            decoration: InputDecoration(
+                              labelText: l10n.itemNameHint,
                             ),
                           ),
                           const SizedBox(height: TijoriSpacing.sm),
@@ -236,8 +236,8 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
                               Expanded(
                                 child: TextField(
                                   controller: _qtyCtrl,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Quantity (2 kg)',
+                                  decoration: InputDecoration(
+                                    labelText: l10n.quantityHint,
                                   ),
                                 ),
                               ),
@@ -249,8 +249,8 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
                                       const TextInputType.numberWithOptions(
                                         decimal: true,
                                       ),
-                                  decoration: const InputDecoration(
-                                    labelText: 'Amount (₹90)',
+                                  decoration: InputDecoration(
+                                    labelText: l10n.amountHint,
                                   ),
                                 ),
                               ),
@@ -266,9 +266,9 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
                           ],
                           const SizedBox(height: TijoriSpacing.sm),
                           OutlinedButton.icon(
-                            onPressed: _addCustomItem,
+                            onPressed: () => _addCustomItem(l10n),
                             icon: const Icon(Icons.add_rounded),
-                            label: const Text('Add item'),
+                            label: Text(l10n.addItem),
                           ),
                         ],
                       ),
@@ -285,7 +285,7 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
                   onPressed: draft.lines.isEmpty
                       ? null
                       : () => context.push('/confirm'),
-                  child: const Text('Continue'),
+                  child: Text(l10n.continueLabel),
                 ),
               ),
             ),

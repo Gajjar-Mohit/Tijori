@@ -1,9 +1,11 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
+import '../../../core/l10n/supported_languages.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/demo_badge.dart';
 import '../../../shared/widgets/tijori_logo.dart';
 import '../../../shared/widgets/voice_dial.dart';
@@ -18,13 +20,16 @@ class FirstRunScreen extends ConsumerStatefulWidget {
 
 class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
   final _shopCtrl = TextEditingController(text: 'Shree Ganesh Kirana');
-  String _lang = 'hi';
   bool _practicing = false;
 
   @override
   void dispose() {
     _shopCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _selectLanguage(String code) async {
+    await ref.read(shopRepositoryProvider).updateSettings(languageCode: code);
   }
 
   Future<void> _finish() async {
@@ -34,7 +39,6 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
           shopName: _shopCtrl.text.trim().isEmpty
               ? 'Shree Ganesh Kirana'
               : _shopCtrl.text.trim(),
-          languageCode: _lang,
           onboardingDone: true,
         );
     if (mounted) context.go('/counter');
@@ -42,6 +46,10 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final currentLang =
+        ref.watch(settingsStreamProvider).value?.languageCode ?? 'en';
+
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -55,45 +63,46 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
               ),
               const SizedBox(height: TijoriSpacing.md),
 
-              // 1. Choose language
+              // 1. Choose language (all 13 languages, live preview & persisted)
               Text(
-                'Choose your language',
+                l10n.chooseYourLanguage,
                 style: TijoriText.headlineSm(context),
               ),
               const SizedBox(height: TijoriSpacing.sm),
-              Container(
-                padding: const EdgeInsets.all(TijoriSpacing.sm),
-                decoration: BoxDecoration(
-                  color: TijoriColors.surface,
-                  borderRadius: TijoriRadius.mdAll,
-                  border: Border.all(color: TijoriColors.hairline),
-                ),
-                child: Row(
-                  children: [
-                    _LangTab(
-                      label: 'हिन्दी',
-                      selected: _lang == 'hi',
-                      onTap: () => setState(() => _lang = 'hi'),
-                    ),
-                    const SizedBox(width: TijoriSpacing.sm),
-                    _LangTab(
-                      label: 'ગુજરાતી',
-                      selected: _lang == 'gu',
-                      onTap: () => setState(() => _lang = 'gu'),
-                    ),
-                    const SizedBox(width: TijoriSpacing.sm),
-                    _LangTab(
-                      label: 'English',
-                      selected: _lang == 'en',
-                      onTap: () => setState(() => _lang = 'en'),
-                    ),
-                  ],
+              SizedBox(
+                height: TijoriSpacing.minTouch,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: kSupportedLanguages.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(width: TijoriSpacing.sm),
+                  itemBuilder: (context, index) {
+                    final lang = kSupportedLanguages[index];
+                    final selected = currentLang == lang.code;
+                    return ChoiceChip(
+                      label: Text(lang.nativeName),
+                      selected: selected,
+                      selectedColor: TijoriColors.primary,
+                      backgroundColor: TijoriColors.surface,
+                      side: BorderSide(
+                        color: selected
+                            ? TijoriColors.primary
+                            : TijoriColors.hairline,
+                      ),
+                      labelStyle: TijoriText.labelMd(context).copyWith(
+                        color: selected
+                            ? TijoriColors.surface
+                            : TijoriColors.primary,
+                      ),
+                      onSelected: (_) => _selectLanguage(lang.code),
+                    );
+                  },
                 ),
               ),
               const SizedBox(height: TijoriSpacing.lg),
 
               // 2. Shop name
-              Text('Speak your shop name', style: TijoriText.titleMd(context)),
+              Text(l10n.speakYourShopName, style: TijoriText.titleMd(context)),
               const SizedBox(height: TijoriSpacing.sm),
               Card(
                 child: Padding(
@@ -104,8 +113,8 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
                         child: TextField(
                           controller: _shopCtrl,
                           style: TijoriText.headlineSm(context),
-                          decoration: const InputDecoration(
-                            labelText: 'Heard shop name',
+                          decoration: InputDecoration(
+                            labelText: l10n.heardShopName,
                             filled: false,
                             border: InputBorder.none,
                             enabledBorder: InputBorder.none,
@@ -116,7 +125,7 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
                       ),
                       const SizedBox(width: TijoriSpacing.sm),
                       IconButton.filled(
-                        tooltip: 'Simulate voice shop name (Demo)',
+                        tooltip: l10n.simulatedVoiceInput,
                         style: IconButton.styleFrom(
                           backgroundColor: TijoriColors.primary,
                           minimumSize: const Size(
@@ -125,13 +134,11 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
                           ),
                         ),
                         onPressed: () {
-                          setState(
-                            () => _shopCtrl.text = 'Shree Ganesh Kirana',
-                          );
+                          setState(() => _shopCtrl.text = l10n.demoShopName);
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
+                            SnackBar(
                               content: Text(
-                                'Demo voice: "Shree Ganesh Kirana"',
+                                '${l10n.demo}: "${l10n.demoShopName}"',
                               ),
                             ),
                           );
@@ -152,16 +159,16 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const DemoBadge(label: 'Trial · Demo'),
+                        DemoBadge(label: l10n.demoTrial),
                         const SizedBox(height: TijoriSpacing.md),
                         Text(
-                          'Speak your first bill',
+                          l10n.speakYourFirstBill,
                           style: TijoriText.headline(context),
                           textAlign: TextAlign.center,
                         ),
                         const SizedBox(height: TijoriSpacing.sm),
                         Text(
-                          'Example: "2 kilo aata, 1 litre tel"',
+                          l10n.firstBillExample,
                           style: TijoriText.body(context)
                               .copyWith(color: TijoriColors.muted),
                           textAlign: TextAlign.center,
@@ -172,6 +179,7 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
                               ? VoiceDialState.listening
                               : VoiceDialState.idle,
                           size: TijoriSpacing.dialMedium,
+                          semanticLabel: l10n.speakYourFirstBill,
                           onTap: () {
                             setState(() => _practicing = !_practicing);
                             context.push('/listening?mode=full_bill');
@@ -188,46 +196,9 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
                 onPressed: _finish,
                 iconAlignment: IconAlignment.end,
                 icon: const Icon(Icons.arrow_forward_rounded),
-                label: const Text('Get started'),
+                label: Text(l10n.getStarted),
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _LangTab extends StatelessWidget {
-  const _LangTab({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: SizedBox(
-        height: TijoriSpacing.minTouch,
-        child: Material(
-          color: selected ? TijoriColors.primary : Colors.transparent,
-          borderRadius: TijoriRadius.smAll,
-          child: InkWell(
-            borderRadius: TijoriRadius.smAll,
-            onTap: onTap,
-            child: Center(
-              child: Text(
-                label,
-                style: TijoriText.labelMd(context).copyWith(
-                  color: selected ? TijoriColors.surface : TijoriColors.primary,
-                ),
-              ),
-            ),
           ),
         ),
       ),

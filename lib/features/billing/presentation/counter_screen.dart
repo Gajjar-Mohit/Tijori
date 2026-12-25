@@ -1,10 +1,12 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
+import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/money/money.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/demo_badge.dart';
 import '../../../shared/widgets/tijori_logo.dart';
 import '../../../shared/widgets/voice_dial.dart';
@@ -16,10 +18,12 @@ class CounterScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
     final settings = ref.watch(settingsStreamProvider).value;
     final hisaabAsync = ref.watch(dailyHisaabProvider);
     final draft = ref.watch(billDraftControllerProvider);
-    final shopName = settings?.shopName ?? 'Shree Ganesh Kirana';
+    final rawShopName = settings?.shopName ?? 'Shree Ganesh Kirana';
+    final shopName = CatalogLocalizer.shopName(l10n, rawShopName);
     final todaySalesPaise = hisaabAsync.value?.totalSalesPaise ?? 0;
 
     return Scaffold(
@@ -43,11 +47,11 @@ class CounterScreen extends ConsumerWidget {
                     ),
                   ),
                   if (settings?.demoMode ?? true) ...[
-                    const DemoBadge(label: 'Demo'),
+                    DemoBadge(label: l10n.demo),
                     const SizedBox(width: TijoriSpacing.xs),
                   ],
                   IconButton(
-                    tooltip: 'Settings',
+                    tooltip: l10n.settings,
                     icon: const Icon(Icons.settings_outlined),
                     onPressed: () => context.push('/settings'),
                   ),
@@ -69,7 +73,7 @@ class CounterScreen extends ConsumerWidget {
                           children: [
                             Expanded(
                               child: Text(
-                                "Today's sales",
+                                l10n.todaysSales,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TijoriText.labelMd(context),
@@ -97,7 +101,7 @@ class CounterScreen extends ConsumerWidget {
                                     const SizedBox(width: TijoriSpacing.xs),
                                     Flexible(
                                       child: Text(
-                                        'Counter active',
+                                        l10n.counterActive,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TijoriText.labelSm(
@@ -149,7 +153,7 @@ class CounterScreen extends ConsumerWidget {
                         const SizedBox(width: TijoriSpacing.sm),
                         Expanded(
                           child: Text(
-                            'Draft bill · ${draft.lines.length} items',
+                            l10n.draftBillItems(draft.lines.length),
                             style: TijoriText.labelMd(context)
                                 .copyWith(color: TijoriColors.primary),
                           ),
@@ -173,18 +177,20 @@ class CounterScreen extends ConsumerWidget {
                     VoiceDial(
                       state: VoiceDialState.idle,
                       size: TijoriSpacing.dialLarge,
+                      semanticLabel: l10n.speakToCreateBill,
                       onTap: () => context.push('/listening'),
                     ),
                     const SizedBox(height: TijoriSpacing.md),
                     Text(
-                      'Speak to create a bill',
+                      l10n.speakToCreateBill,
+                      textAlign: TextAlign.center,
                       style: TijoriText.titleMd(context),
                     ),
                     const SizedBox(height: TijoriSpacing.xs),
                     TextButton.icon(
                       onPressed: () => context.push('/manual-entry'),
                       icon: const Icon(Icons.keyboard_alt_outlined, size: 18),
-                      label: const Text('Or enter bill manually'),
+                      label: Text(l10n.orEnterManually),
                     ),
                   ],
                 ),
@@ -193,19 +199,19 @@ class CounterScreen extends ConsumerWidget {
               // Quick action chips (matches Stitch Counter screen)
               _QuickActionTile(
                 icon: Icons.mic_rounded,
-                label: 'Create bill',
+                label: l10n.createBill,
                 onTap: () => context.push('/listening?mode=full_bill'),
               ),
               const SizedBox(height: TijoriSpacing.sm),
               _QuickActionTile(
                 icon: Icons.add_a_photo_outlined,
-                label: 'Add new stock',
+                label: l10n.addNewStock,
                 onTap: () => context.push('/stock/new'),
               ),
               const SizedBox(height: TijoriSpacing.sm),
               _QuickActionTile(
                 icon: Icons.assessment_outlined,
-                label: "Today's summary",
+                label: l10n.todaysSummary,
                 onTap: () => context.go('/hisaab'),
               ),
             ],

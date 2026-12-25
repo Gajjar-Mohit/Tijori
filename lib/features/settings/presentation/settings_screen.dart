@@ -1,13 +1,15 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
+import '../../../core/l10n/supported_languages.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/demo_badge.dart';
 
-/// Settings screen: shop name, language, demo mode info, reset seed data,
-/// and quick links to simulated voice error states & first-run setup.
+/// Settings screen: shop name, full Indian language selector (saved in Drift),
+/// voice simulation tools, and demo data reset.
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
@@ -25,16 +27,95 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     super.dispose();
   }
 
+  Future<void> _showLanguageSheet(
+    BuildContext context,
+    AppLocalizations l10n,
+    String currentCode,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.65,
+          minChildSize: 0.4,
+          maxChildSize: 0.9,
+          builder: (ctx, scrollCtrl) => Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(TijoriSpacing.md),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      l10n.chooseYourLanguage,
+                      style: TijoriText.headlineSm(ctx),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => Navigator.pop(ctx),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, color: TijoriColors.hairline),
+              Expanded(
+                child: ListView.separated(
+                  controller: scrollCtrl,
+                  itemCount: kSupportedLanguages.length,
+                  separatorBuilder: (_, _) =>
+                      const Divider(height: 1, color: TijoriColors.hairline),
+                  itemBuilder: (ctx, i) {
+                    final lang = kSupportedLanguages[i];
+                    final selected = lang.code == currentCode;
+                    return ListTile(
+                      minTileHeight: TijoriSpacing.minTouch,
+                      title: Text(
+                        lang.nativeName,
+                        style: TijoriText.titleMd(ctx),
+                      ),
+                      subtitle: Text(
+                        lang.englishName,
+                        style: TijoriText.labelMd(ctx),
+                      ),
+                      trailing: selected
+                          ? const Icon(
+                              Icons.check_circle_rounded,
+                              color: TijoriColors.success,
+                            )
+                          : null,
+                      onTap: () async {
+                        await ref
+                            .read(shopRepositoryProvider)
+                            .updateSettings(languageCode: lang.code);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final settings = ref.watch(settingsStreamProvider).value;
+    final currentCode = settings?.languageCode ?? 'en';
+    final currentLang = languageForCode(currentCode);
+
     if (settings != null && !_loaded) {
       _shopCtrl.text = settings.shopName;
       _loaded = true;
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(title: Text(l10n.settings)),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(TijoriSpacing.md),
@@ -45,11 +126,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('Shop details', style: TijoriText.titleMd(context)),
+                    Text(l10n.shopDetails, style: TijoriText.titleMd(context)),
                     const SizedBox(height: TijoriSpacing.sm),
                     TextField(
                       controller: _shopCtrl,
-                      decoration: const InputDecoration(labelText: 'Shop name'),
+                      decoration: InputDecoration(labelText: l10n.shopName),
                     ),
                     const SizedBox(height: TijoriSpacing.sm),
                     ElevatedButton(
@@ -59,11 +140,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             .updateSettings(shopName: _shopCtrl.text);
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Shop name saved.')),
+                            SnackBar(content: Text(l10n.shopNameSaved)),
                           );
                         }
                       },
-                      child: const Text('Save shop name'),
+                      child: Text(l10n.saveShopName),
                     ),
                   ],
                 ),
@@ -71,42 +152,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SizedBox(height: TijoriSpacing.md),
 
-            // Language picker
+            // Full offline Indian language selector (persisted in SQLite)
             Card(
-              child: Padding(
-                padding: const EdgeInsets.all(TijoriSpacing.md),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Language', style: TijoriText.titleMd(context)),
-                    const SizedBox(height: TijoriSpacing.sm),
-                    Wrap(
-                      spacing: TijoriSpacing.sm,
-                      children: [
-                        for (final entry in const [
-                          ('en', 'English'),
-                          ('hi', 'हिन्दी'),
-                          ('gu', 'ગુજરાતી'),
-                        ])
-                          ChoiceChip(
-                            label: Text(entry.$2),
-                            selected:
-                                (settings?.languageCode ?? 'en') == entry.$1,
-                            selectedColor: TijoriColors.primary,
-                            labelStyle: TijoriText.labelMd(context).copyWith(
-                              color:
-                                  (settings?.languageCode ?? 'en') == entry.$1
-                                  ? TijoriColors.surface
-                                  : TijoriColors.primary,
-                            ),
-                            onSelected: (_) => ref
-                                .read(shopRepositoryProvider)
-                                .updateSettings(languageCode: entry.$1),
-                          ),
-                      ],
-                    ),
-                  ],
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                minTileHeight: TijoriSpacing.minTouch,
+                leading: const Icon(
+                  Icons.translate_rounded,
+                  color: TijoriColors.primary,
                 ),
+                title: Text(l10n.language, style: TijoriText.titleMd(context)),
+                subtitle: Text(
+                  '${currentLang.nativeName} · ${currentLang.englishName}',
+                  style: TijoriText.labelMd(context),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => _showLanguageSheet(context, l10n, currentCode),
               ),
             ),
             const SizedBox(height: TijoriSpacing.md),
@@ -128,40 +189,40 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'Voice & Demo tools',
+                          l10n.voiceDemoTools,
                           style: TijoriText.titleMd(context),
                         ),
-                        const DemoBadge(label: 'Demo'),
+                        DemoBadge(label: l10n.demo),
                       ],
                     ),
                   ),
                   ListTile(
                     leading: const Icon(Icons.hearing_rounded),
-                    title: const Text('Test: Too noisy'),
+                    title: Text(l10n.testTooNoisy),
                     onTap: () => context.push('/listening?mode=too_noisy'),
                   ),
                   const Divider(height: 1, color: TijoriColors.hairline),
                   ListTile(
                     leading: const Icon(Icons.sell_outlined),
-                    title: const Text('Test: Ask missing price'),
+                    title: Text(l10n.testAskMissingPrice),
                     onTap: () => context.push('/listening?mode=unknown_item'),
                   ),
                   const Divider(height: 1, color: TijoriColors.hairline),
                   ListTile(
                     leading: const Icon(Icons.wifi_off_rounded),
-                    title: const Text('Test: No internet'),
+                    title: Text(l10n.testNoInternet),
                     onTap: () => context.push('/listening?mode=offline'),
                   ),
                   const Divider(height: 1, color: TijoriColors.hairline),
                   ListTile(
                     leading: const Icon(Icons.mic_off_rounded),
-                    title: const Text('Test: Mic permission denied'),
+                    title: Text(l10n.testMicDenied),
                     onTap: () => context.push('/listening?mode=mic_off'),
                   ),
                   const Divider(height: 1, color: TijoriColors.hairline),
                   ListTile(
                     leading: const Icon(Icons.restart_alt_rounded),
-                    title: const Text('Open First Run setup'),
+                    title: Text(l10n.openFirstRunSetup),
                     onTap: () => context.push('/first-run'),
                   ),
                 ],
@@ -169,7 +230,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SizedBox(height: TijoriSpacing.md),
 
-            // Reset demo data
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
                 foregroundColor: TijoriColors.danger,
@@ -179,21 +239,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 final ok = await showDialog<bool>(
                   context: context,
                   builder: (ctx) => AlertDialog(
-                    title: const Text('Reset demo data?'),
-                    content: const Text(
-                      'This restores the default Shree Ganesh Kirana seed products, customers, bills, and expenses.',
-                    ),
+                    title: Text('${l10n.resetDemoData}?'),
+                    content: Text(l10n.resetDemoDataBody),
                     actions: [
                       TextButton(
                         onPressed: () => Navigator.pop(ctx, false),
-                        child: const Text('Cancel'),
+                        child: Text(l10n.cancel),
                       ),
                       ElevatedButton(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: TijoriColors.danger,
                         ),
                         onPressed: () => Navigator.pop(ctx, true),
-                        child: const Text('Reset'),
+                        child: Text(l10n.reset),
                       ),
                     ],
                   ),
@@ -203,14 +261,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       .read(shopRepositoryProvider)
                       .resetDemoData(markOnboardingDone: true);
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Demo data reset.')),
-                    );
+                    ScaffoldMessenger.of(
+                      context,
+                    ).showSnackBar(SnackBar(content: Text(l10n.demoDataReset)));
                   }
                 }
               },
               icon: const Icon(Icons.delete_sweep_outlined),
-              label: const Text('Reset demo data'),
+              label: Text(l10n.resetDemoData),
             ),
           ],
         ),

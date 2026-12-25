@@ -1,12 +1,14 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
+import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/money/money.dart';
 import '../../../core/units/units.dart';
 import '../../../core/voice/voice_providers.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/bill_row.dart';
 
 /// Hisaab screen matching Stitch "Hisaab — Today's summary".
@@ -15,12 +17,13 @@ class HisaabScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
     final hisaabAsync = ref.watch(dailyHisaabProvider);
     final recentBills = ref.watch(recentBillsStreamProvider).value ?? const [];
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text("Today's summary"),
+        title: Text(l10n.todaysSummary),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: TijoriSpacing.md),
@@ -30,15 +33,16 @@ class HisaabScreen extends ConsumerWidget {
                 if (h == null) return;
                 final tts = ref.read(textToSpeechProvider);
                 final text =
-                    "Today's sales ${formatInr(h.totalSalesPaise)}. Cash ${formatInr(h.cashPaise)}, UPI ${formatInr(h.upiPaise)}, Udhaar ${formatInr(h.udhaarPaise)}. Expenses ${formatInr(h.expensesPaise)}.";
+                    '${l10n.totalSales} ${formatInr(h.totalSalesPaise)}. ${l10n.cash} ${formatInr(h.cashPaise)}, ${l10n.upi} ${formatInr(h.upiPaise)}, ${l10n.udhaar} ${formatInr(h.udhaarPaise)}. ${l10n.expenses} ${formatInr(h.expensesPaise)}.';
                 await tts.speak(text);
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(SnackBar(content: Text('Demo TTS: $text')));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('${l10n.demo}: $text')),
+                  );
                 }
               },
               icon: const Icon(Icons.volume_up_rounded, size: 18),
-              label: const Text('Listen'),
+              label: Text(l10n.listen),
             ),
           ),
         ],
@@ -46,18 +50,17 @@ class HisaabScreen extends ConsumerWidget {
       body: SafeArea(
         child: hisaabAsync.when(
           loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => Center(child: Text('Error: $e')),
+          error: (e, _) => Center(child: Text('$e')),
           data: (h) => ListView(
             padding: const EdgeInsets.all(TijoriSpacing.md),
             children: [
-              // Total sales + breakdown card
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(TijoriSpacing.md),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text('Total sales', style: TijoriText.labelMd(context)),
+                      Text(l10n.totalSales, style: TijoriText.labelMd(context)),
                       const SizedBox(height: TijoriSpacing.xs),
                       Align(
                         alignment: Alignment.centerRight,
@@ -71,7 +74,7 @@ class HisaabScreen extends ConsumerWidget {
                         children: [
                           Expanded(
                             child: _BreakdownTile(
-                              label: 'Cash',
+                              label: l10n.cash,
                               paise: h.cashPaise,
                               color: TijoriColors.success,
                             ),
@@ -79,7 +82,7 @@ class HisaabScreen extends ConsumerWidget {
                           const SizedBox(width: TijoriSpacing.sm),
                           Expanded(
                             child: _BreakdownTile(
-                              label: 'UPI',
+                              label: l10n.upi,
                               paise: h.upiPaise,
                               color: TijoriColors.primary,
                             ),
@@ -87,7 +90,7 @@ class HisaabScreen extends ConsumerWidget {
                           const SizedBox(width: TijoriSpacing.sm),
                           Expanded(
                             child: _BreakdownTile(
-                              label: 'Udhaar',
+                              label: l10n.udhaar,
                               paise: h.udhaarPaise,
                               color: TijoriColors.danger,
                             ),
@@ -100,12 +103,11 @@ class HisaabScreen extends ConsumerWidget {
               ),
               const SizedBox(height: TijoriSpacing.sm),
 
-              // Expenses row (tappable to manage expenses)
               Card(
                 clipBehavior: Clip.antiAlias,
                 child: BillRow(
-                  title: 'Expenses',
-                  subtitle: 'Tap to add or view',
+                  title: l10n.expenses,
+                  subtitle: l10n.tapToAddOrView,
                   amountText: formatInr(h.expensesPaise),
                   amountColor: TijoriColors.danger,
                   onTap: () => context.push('/expenses'),
@@ -113,7 +115,6 @@ class HisaabScreen extends ConsumerWidget {
               ),
               const SizedBox(height: TijoriSpacing.sm),
 
-              // Estimated profit card
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(TijoriSpacing.md),
@@ -130,13 +131,13 @@ class HisaabScreen extends ConsumerWidget {
                           children: [
                             Text(
                               h.isProfitEstimate
-                                  ? 'Estimated profit'
-                                  : 'Profit',
+                                  ? l10n.estimatedProfit
+                                  : l10n.profit,
                               style: TijoriText.titleMd(context),
                             ),
                             if (h.isProfitEstimate)
                               Text(
-                                'Some cost prices missing',
+                                l10n.someCostPricesMissing,
                                 style: TijoriText.labelSm(context),
                               ),
                           ],
@@ -158,7 +159,7 @@ class HisaabScreen extends ConsumerWidget {
               if (h.lowStockProducts.isNotEmpty) ...[
                 const SizedBox(height: TijoriSpacing.md),
                 Text(
-                  'Attention · Low stock',
+                  l10n.attentionLowStock,
                   style: TijoriText.titleMd(context),
                 ),
                 const SizedBox(height: TijoriSpacing.sm),
@@ -173,10 +174,19 @@ class HisaabScreen extends ConsumerWidget {
                             color: TijoriColors.hairline,
                           ),
                         BillRow(
-                          title: h.lowStockProducts[i].name,
-                          subtitle: 'Tap to restock',
-                          amountText:
-                              '${formatQuantity(h.lowStockProducts[i].stockBaseQty, MeasureUnit.fromKey(h.lowStockProducts[i].unitKey))} left',
+                          title: CatalogLocalizer.productName(
+                            l10n,
+                            h.lowStockProducts[i].name,
+                          ),
+                          subtitle: l10n.tapToRestock,
+                          amountText: l10n.leftQty(
+                            formatQuantity(
+                              h.lowStockProducts[i].stockBaseQty,
+                              MeasureUnit.fromKey(
+                                h.lowStockProducts[i].unitKey,
+                              ),
+                            ),
+                          ),
                           amountColor: TijoriColors.danger,
                           onTap: () => context.go('/stock'),
                         ),
@@ -188,7 +198,7 @@ class HisaabScreen extends ConsumerWidget {
 
               if (recentBills.isNotEmpty) ...[
                 const SizedBox(height: TijoriSpacing.md),
-                Text('Recent bills', style: TijoriText.titleMd(context)),
+                Text(l10n.recentBills, style: TijoriText.titleMd(context)),
                 const SizedBox(height: TijoriSpacing.sm),
                 Card(
                   clipBehavior: Clip.antiAlias,
@@ -203,8 +213,11 @@ class HisaabScreen extends ConsumerWidget {
                         BillRow(
                           title: recentBills[i].billNumber,
                           subtitle: recentBills[i].status == 'reversal'
-                              ? 'Reversal · ${recentBills[i].paymentMode.toUpperCase()}'
-                              : recentBills[i].paymentMode.toUpperCase(),
+                              ? '${l10n.reversal} · ${CatalogLocalizer.paymentMode(l10n, recentBills[i].paymentMode)}'
+                              : CatalogLocalizer.paymentMode(
+                                  l10n,
+                                  recentBills[i].paymentMode,
+                                ),
                           amountText: formatInr(recentBills[i].totalPaise),
                           amountColor: recentBills[i].status == 'reversal'
                               ? TijoriColors.danger
@@ -224,7 +237,7 @@ class HisaabScreen extends ConsumerWidget {
                               ),
                               if (recentBills[i].status == 'completed')
                                 IconButton(
-                                  tooltip: 'Reverse bill',
+                                  tooltip: l10n.reverseBill,
                                   icon: const Icon(
                                     Icons.undo_rounded,
                                     size: 20,
@@ -235,21 +248,21 @@ class HisaabScreen extends ConsumerWidget {
                                       context: context,
                                       builder: (ctx) => AlertDialog(
                                         title: Text(
-                                          'Reverse ${recentBills[i].billNumber}?',
+                                          l10n.reverseBillTitle(
+                                            recentBills[i].billNumber,
+                                          ),
                                         ),
-                                        content: const Text(
-                                          'This creates a reversal entry, restores stock, and updates khata if needed. Originals are never deleted.',
-                                        ),
+                                        content: Text(l10n.reverseBillBody),
                                         actions: [
                                           TextButton(
                                             onPressed: () =>
                                                 Navigator.pop(ctx, false),
-                                            child: const Text('Cancel'),
+                                            child: Text(l10n.cancel),
                                           ),
                                           ElevatedButton(
                                             onPressed: () =>
                                                 Navigator.pop(ctx, true),
-                                            child: const Text('Reverse'),
+                                            child: Text(l10n.reverse),
                                           ),
                                         ],
                                       ),

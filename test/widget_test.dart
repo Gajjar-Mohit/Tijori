@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tijori/app/app.dart';
 import 'package:tijori/app/app_providers.dart';
 import 'package:tijori/app/theme.dart';
+import 'package:tijori/core/l10n/supported_languages.dart';
 import 'package:tijori/core/units/units.dart';
 import 'package:tijori/core/voice/voice_command.dart';
 import 'package:tijori/data/database/app_database.dart';
@@ -12,6 +13,7 @@ import 'package:tijori/data/database/seed_data.dart';
 import 'package:tijori/features/billing/application/bill_draft_controller.dart';
 import 'package:tijori/features/billing/domain/bill_draft.dart';
 import 'package:tijori/features/billing/presentation/confirm_bill_screen.dart';
+import 'package:tijori/l10n/app_localizations.dart';
 
 void main() {
   testWidgets('ConfirmBillScreen resolves doubt and enables Yes, save bill', (
@@ -65,6 +67,11 @@ void main() {
         container: container,
         child: MaterialApp(
           theme: buildTijoriTheme(useGoogleFonts: false),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: kSupportedLocales,
           home: const ConfirmBillScreen(),
         ),
       ),
@@ -124,37 +131,38 @@ void main() {
     },
   );
 
-  testWidgets('ScaffoldShell bottom bar stays compact and Counter body is visible', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets(
+    'ScaffoldShell bottom bar stays compact and Counter body is visible',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
-    final db = AppDatabase(NativeDatabase.memory());
-    await SeedData.resetAndSeed(db, markOnboardingDone: true);
-    addTearDown(db.close);
+      final db = AppDatabase(NativeDatabase.memory());
+      await SeedData.resetAndSeed(db, markOnboardingDone: true);
+      addTearDown(db.close);
 
-    final container = ProviderContainer(
-      overrides: [appDatabaseProvider.overrideWithValue(db)],
-    );
-    addTearDown(container.dispose);
+      final container = ProviderContainer(
+        overrides: [appDatabaseProvider.overrideWithValue(db)],
+      );
+      addTearDown(container.dispose);
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: const TijoriApp(useGoogleFonts: false),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const TijoriApp(useGoogleFonts: false),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text("Today's sales"), findsOneWidget);
-    expect(find.text('Speak to create a bill'), findsOneWidget);
-    expect(find.text('Counter'), findsOneWidget);
+      expect(find.text("Today's sales"), findsOneWidget);
+      expect(find.text('Speak to create a bill'), findsOneWidget);
+      expect(find.text('Counter'), findsOneWidget);
 
-    final navBarRect = tester.getRect(find.byType(SafeArea).last);
-    expect(navBarRect.height, lessThanOrEqualTo(100));
-    expect(navBarRect.top, greaterThan(700));
-  });
+      final navBarRect = tester.getRect(find.byType(SafeArea).last);
+      expect(navBarRect.height, lessThanOrEqualTo(100));
+      expect(navBarRect.top, greaterThan(700));
+    },
+  );
 }

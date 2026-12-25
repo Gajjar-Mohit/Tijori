@@ -1,11 +1,13 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
+import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/money/money.dart';
 import '../../../core/units/units.dart';
 import '../../../core/voice/fake_voice_services.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/bill_row.dart';
 import '../../../shared/widgets/demo_badge.dart';
 import '../../../shared/widgets/doubtful_row.dart';
@@ -46,6 +48,7 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final session = ref.watch(voiceSessionControllerProvider);
     final draft = ref.watch(billDraftControllerProvider);
 
@@ -88,14 +91,14 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
         session.mode == VoiceSessionMode.needsAnswer || draft.hasDoubts;
 
     final badgeText = switch (session.mode) {
-      VoiceSessionMode.tooNoisy => 'Too noisy',
-      VoiceSessionMode.thinking => 'Thinking...',
+      VoiceSessionMode.tooNoisy => l10n.tooNoisy,
+      VoiceSessionMode.thinking => l10n.thinking,
       VoiceSessionMode.needsAnswer =>
         draft.lines.any((l) => l.unitPricePaise <= 0)
-            ? 'Price not found'
-            : 'Needs answer',
-      VoiceSessionMode.actionResult => 'Done',
-      _ => 'Listening...',
+            ? l10n.priceNotFound
+            : l10n.needsAnswer,
+      VoiceSessionMode.actionResult => l10n.done,
+      _ => l10n.listening,
     };
 
     final dialState = switch (session.mode) {
@@ -110,7 +113,6 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            // Header: state chip + count + running total
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 TijoriSpacing.md,
@@ -166,14 +168,14 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
                                 ],
                               ),
                             ),
-                            const DemoBadge(label: 'Demo'),
+                            DemoBadge(label: l10n.demo),
                           ],
                         ),
                         const SizedBox(height: TijoriSpacing.xs),
                         Text(
                           draft.lines.isEmpty
-                              ? 'New Bill'
-                              : 'New Bill · ${draft.lines.length} items',
+                              ? l10n.newBill
+                              : l10n.newBillItems(draft.lines.length),
                           style: TijoriText.headlineSm(context),
                         ),
                       ],
@@ -182,7 +184,7 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text('Total', style: TijoriText.labelSm(context)),
+                      Text(l10n.total, style: TijoriText.labelSm(context)),
                       Text(
                         formatInr(draft.totalPaise),
                         style: TijoriText.amountMobile(context),
@@ -193,7 +195,6 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
               ),
             ),
 
-            // Live draft rows + transcript + debug panel
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.symmetric(
@@ -212,7 +213,7 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
                                 height: 1,
                                 color: TijoriColors.hairline,
                               ),
-                            _buildDraftRow(draft.lines[i]),
+                            _buildDraftRow(l10n, draft.lines[i]),
                           ],
                         ],
                       ),
@@ -222,7 +223,7 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
                       child: Padding(
                         padding: const EdgeInsets.all(TijoriSpacing.lg),
                         child: Text(
-                          'Try saying or tapping below:\n"3 kilo aata, 4 kilo toor dal, aadha kilo jeera, 2 kilo cheeni, 1 litre tel"',
+                          l10n.voicePromptHint,
                           textAlign: TextAlign.center,
                           style: TijoriText.body(context)
                               .copyWith(color: TijoriColors.muted),
@@ -232,7 +233,6 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
 
                   const SizedBox(height: TijoriSpacing.md),
 
-                  // Noisy prompt or live transcript above dial
                   if (isNoisy)
                     Container(
                       padding: const EdgeInsets.all(TijoriSpacing.md),
@@ -244,14 +244,12 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
                       child: Column(
                         children: [
                           Text(
-                            'Please repeat',
+                            l10n.pleaseRepeat,
                             style: TijoriText.headlineSm(context),
                           ),
                           const SizedBox(height: TijoriSpacing.xs),
                           Text(
-                            session.message.isEmpty
-                                ? 'Could not hear the last item clearly'
-                                : session.message,
+                            l10n.couldNotHearClearly,
                             textAlign: TextAlign.center,
                             style: TijoriText.body(context),
                           ),
@@ -291,7 +289,6 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
               ),
             ),
 
-            // Bottom dial + Stop button
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 TijoriSpacing.md,
@@ -322,7 +319,7 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
                         }
                       },
                       icon: const Icon(Icons.stop_circle_outlined),
-                      label: const Text('Stop'),
+                      label: Text(l10n.stop),
                     ),
                   ),
                 ],
@@ -334,11 +331,19 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
     );
   }
 
-  Widget _buildDraftRow(DraftBillLine line) {
+  Widget _buildDraftRow(AppLocalizations l10n, DraftBillLine line) {
+    final localizedName = CatalogLocalizer.productName(l10n, line.name);
     final doubt = line.doubt;
     if (doubt != null) {
       final buttons = <DoubtChoiceButton>[];
+      String question = doubt.question;
       if (doubt.kind == DoubtKind.quantityOrUnit) {
+        if (doubt.choices.length >= 2) {
+          question = l10n.orChoice(
+            doubt.choices[0].label,
+            doubt.choices[1].label,
+          );
+        }
         for (final c in doubt.choices) {
           buttons.add(
             DoubtChoiceButton(
@@ -350,6 +355,7 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
           );
         }
       } else if (doubt.kind == DoubtKind.missingPrice) {
+        question = l10n.whatIsPrice;
         for (final p in doubt.priceChoicesPaise) {
           buttons.add(
             DoubtChoiceButton(
@@ -364,7 +370,7 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
         for (final c in doubt.itemChoices) {
           buttons.add(
             DoubtChoiceButton(
-              label: c.name,
+              label: CatalogLocalizer.productName(l10n, c.name),
               onPressed: () => ref
                   .read(billDraftControllerProvider.notifier)
                   .resolveProductChoice(line.lineId, c),
@@ -373,8 +379,9 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
         }
       }
       return DoubtfulRow(
-        title: '${line.name} · ${formatQuantity(line.baseQuantity, line.unit)}',
-        question: doubt.question,
+        title:
+            '$localizedName · ${formatQuantity(line.baseQuantity, line.unit)}',
+        question: question,
         amountText: line.unitPricePaise > 0
             ? formatInr(line.lineTotalPaise)
             : '₹—',
@@ -383,7 +390,7 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
     }
 
     return BillRow(
-      title: line.name,
+      title: localizedName,
       subtitle: formatQuantityByRate(
         baseQuantity: line.baseQuantity,
         ratePaise: line.unitPricePaise,
@@ -394,7 +401,6 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
   }
 }
 
-/// Stitch "Listening State — Mic Off".
 class _MicOffView extends StatelessWidget {
   const _MicOffView({
     required this.message,
@@ -408,6 +414,7 @@ class _MicOffView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -442,7 +449,7 @@ class _MicOffView extends StatelessWidget {
                         ),
                         const SizedBox(width: TijoriSpacing.xs),
                         Text(
-                          'Mic is off',
+                          l10n.micIsOff,
                           style: TijoriText.labelSm(context)
                               .copyWith(color: TijoriColors.danger),
                         ),
@@ -455,21 +462,21 @@ class _MicOffView extends StatelessWidget {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const VoiceDial(
+                    VoiceDial(
                       state: VoiceDialState.micOff,
                       size: 144,
                       showGlow: false,
+                      semanticLabel: l10n.micIsOff,
                     ),
                     const SizedBox(height: TijoriSpacing.lg),
                     Text(
-                      'Turn on microphone',
+                      l10n.turnOnMicrophone,
+                      textAlign: TextAlign.center,
                       style: TijoriText.headline(context),
                     ),
                     const SizedBox(height: TijoriSpacing.sm),
                     Text(
-                      message.isEmpty
-                          ? 'Tijori needs microphone permission to create bills by voice.'
-                          : message,
+                      l10n.micPermissionBody,
                       textAlign: TextAlign.center,
                       style: TijoriText.body(context)
                           .copyWith(color: TijoriColors.muted),
@@ -480,12 +487,12 @@ class _MicOffView extends StatelessWidget {
               ElevatedButton.icon(
                 onPressed: onEnable,
                 icon: const Icon(Icons.mic_rounded),
-                label: const Text('Turn on microphone'),
+                label: Text(l10n.turnOnMicrophone),
               ),
               const SizedBox(height: TijoriSpacing.sm),
               OutlinedButton(
                 onPressed: onManual,
-                child: const Text('Enter manually'),
+                child: Text(l10n.enterManually),
               ),
             ],
           ),
@@ -508,6 +515,7 @@ class _OfflineRedirectView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -532,12 +540,10 @@ class _OfflineRedirectView extends StatelessWidget {
                       color: TijoriColors.danger,
                     ),
                     const SizedBox(height: TijoriSpacing.md),
-                    Text('No internet', style: TijoriText.headline(context)),
+                    Text(l10n.noInternet, style: TijoriText.headline(context)),
                     const SizedBox(height: TijoriSpacing.sm),
                     Text(
-                      message.isEmpty
-                          ? 'Voice needs internet in live mode. You can continue billing manually right now.'
-                          : message,
+                      l10n.noInternetVoiceBody,
                       textAlign: TextAlign.center,
                       style: TijoriText.body(context)
                           .copyWith(color: TijoriColors.muted),
@@ -547,12 +553,12 @@ class _OfflineRedirectView extends StatelessWidget {
               ),
               ElevatedButton(
                 onPressed: onManual,
-                child: const Text('Enter bill manually'),
+                child: Text(l10n.enterBillManually),
               ),
               const SizedBox(height: TijoriSpacing.sm),
               OutlinedButton(
                 onPressed: onRetry,
-                child: const Text('Try voice again'),
+                child: Text(l10n.tryVoiceAgain),
               ),
             ],
           ),

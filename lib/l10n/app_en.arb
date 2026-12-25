@@ -1,0 +1,277 @@
+{
+  "@@locale": "en",
+  "appTitle": "Tijori",
+  "navCounter": "Counter",
+  "navStock": "Stock",
+  "navKhata": "Khata",
+  "navHisaab": "Hisaab",
+  "demo": "Demo",
+  "demoTrial": "Trial · Demo",
+  "demoShopName": "Shree Ganesh Kirana",
+  "settings": "Settings",
+  "cancel": "Cancel",
+  "save": "Save",
+  "edit": "Edit",
+  "remove": "Remove",
+  "update": "Update",
+  "reset": "Reset",
+  "stop": "Stop",
+  "send": "Send",
+  "continueLabel": "Continue",
+  "total": "Total",
+  "offline": "Offline",
+  "todaysSales": "Today''s sales",
+  "counterActive": "Counter active",
+  "draftBillItems": "Draft bill · {count} items",
+  "@draftBillItems": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "speakToCreateBill": "Speak to create a bill",
+  "orEnterManually": "Or enter bill manually",
+  "createBill": "Create bill",
+  "addNewStock": "Add new stock",
+  "todaysSummary": "Today''s summary",
+  "enterBillManually": "Enter bill manually",
+  "noInternetManualEntry": "No internet · Manual entry",
+  "tapToAddFromStock": "Tap to add from stock",
+  "addNewItem": "Add new item",
+  "itemNameHint": "Item name (e.g., Cheeni)",
+  "quantityHint": "Quantity (2 kg)",
+  "amountHint": "Amount (₹90)",
+  "addItem": "Add item",
+  "enterItemNameError": "Enter item name",
+  "enterValidQtyError": "Enter valid quantity (e.g. 2 kg, 500 g, 1 L)",
+  "enterValidAmountError": "Enter valid total amount (e.g. 90)",
+  "confirmBill": "Confirm bill",
+  "oneQuestionLeft": "One question left",
+  "questionsLeft": "{count} questions left",
+  "@questionsLeft": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "noItemsInBill": "No items in this bill yet.",
+  "addItemsManually": "Add items manually",
+  "cash": "Cash",
+  "upi": "UPI",
+  "udhaar": "Udhaar",
+  "cashReceived": "Cash received",
+  "changeToReturn": "Change to return",
+  "chooseCustomer": "Choose customer",
+  "selectCustomerForUdhaar": "Select customer for Udhaar",
+  "dueAmount": "Due {amount}",
+  "@dueAmount": {
+    "placeholders": {
+      "amount": {"type": "String"}
+    }
+  },
+  "addsToKhata": "Adds {amount} to Khata",
+  "@addsToKhata": {
+    "placeholders": {
+      "amount": {"type": "String"}
+    }
+  },
+  "saving": "Saving...",
+  "yesSaveBill": "Yes, save bill",
+  "editItemTitle": "Edit {name}",
+  "@editItemTitle": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "ratePerUnit": "Rate per {unit} (₹)",
+  "@ratePerUnit": {
+    "placeholders": {
+      "unit": {"type": "String"}
+    }
+  },
+  "vaultLocked": "Vault locked",
+  "billSaved": "Bill saved",
+  "billReversed": "Bill reversed",
+  "savedCashSummary": "{count} items · Cash {cash} · Change {change}",
+  "@savedCashSummary": {
+    "placeholders": {
+      "count": {"type": "int"},
+      "cash": {"type": "String"},
+      "change": {"type": "String"}
+    }
+  },
+  "savedModeSummary": "{count} items · {mode} · {billNo}",
+  "@savedModeSummary": {
+    "placeholders": {
+      "count": {"type": "int"},
+      "mode": {"type": "String"},
+      "billNo": {"type": "String"}
+    }
+  },
+  "sendOnWhatsApp": "Send on WhatsApp",
+  "print": "Print",
+  "nextBill": "Next bill",
+  "tooNoisy": "Too noisy",
+  "thinking": "Thinking...",
+  "priceNotFound": "Price not found",
+  "needsAnswer": "Needs answer",
+  "done": "Done",
+  "listening": "Listening...",
+  "newBill": "New Bill",
+  "newBillItems": "New Bill · {count} items",
+  "@newBillItems": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "voicePromptHint": "Try saying or tapping below:\n\"3 kilo aata, 4 kilo toor dal, aadha kilo jeera, 2 kilo cheeni, 1 litre tel\"",
+  "pleaseRepeat": "Please repeat",
+  "couldNotHearClearly": "Could not hear the last item clearly",
+  "simulatedVoiceInput": "Simulated voice input",
+  "typeTranscriptHint": "Type transcript (e.g. 2 kilo aata)",
+  "micIsOff": "Mic is off",
+  "turnOnMicrophone": "Turn on microphone",
+  "micPermissionBody": "Tijori needs microphone permission to create bills by voice.",
+  "enterManually": "Enter manually",
+  "noInternet": "No internet",
+  "noInternetVoiceBody": "Voice needs internet in live mode. You can continue billing manually right now.",
+  "tryVoiceAgain": "Try voice again",
+  "newStock": "New stock",
+  "searchItemsHint": "Search items...",
+  "runningLow": "Running low",
+  "itemCount": "{count} items",
+  "@itemCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "leftQty": "{qty} left",
+  "@leftQty": {
+    "placeholders": {
+      "qty": {"type": "String"}
+    }
+  },
+  "order": "Order",
+  "allItems": "All items",
+  "noMatchingStock": "No matching stock items.",
+  "createOrderList": "Create order list",
+  "addProduct": "Add product",
+  "productName": "Product name",
+  "unit": "Unit",
+  "unitWeightLabel": "Kilogram / gram (kg/g)",
+  "unitVolumeLabel": "Litre / mL (L/mL)",
+  "unitCountLabel": "Piece (pc)",
+  "sellingPricePerUnit": "Selling price per {unit} (₹)",
+  "@sellingPricePerUnit": {
+    "placeholders": {
+      "unit": {"type": "String"}
+    }
+  },
+  "costPricePerUnit": "Cost price per {unit} (₹, optional)",
+  "@costPricePerUnit": {
+    "placeholders": {
+      "unit": {"type": "String"}
+    }
+  },
+  "supplierBillPhoto": "Supplier bill photo",
+  "itemsTapToEdit": "{count} items · Tap to edit",
+  "@itemsTapToEdit": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "noItemsScanned": "No items scanned yet.",
+  "scanDemoBill": "Scan Demo bill #418",
+  "speakToEditAnything": "Speak to edit anything",
+  "adding": "Adding...",
+  "yesAddToStock": "Yes, add to stock",
+  "addedToStockMsg": "Added {count} items to stock.",
+  "@addedToStockMsg": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "couldNotReadBillPhoto": "Could not read bill photo.",
+  "addCredit": "Add credit",
+  "totalDue": "Total due",
+  "customerCount": "{count} customers",
+  "@customerCount": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "noCustomersYet": "No customers yet. Add credit to start a khata.",
+  "settled": "Settled",
+  "remind": "Remind",
+  "recordPayment": "Record payment",
+  "addCreditUdhaar": "Add credit (Udhaar)",
+  "customerName": "Customer name",
+  "amountLabel": "Amount (₹)",
+  "noteOptional": "Note (optional)",
+  "addUdhaarByVoiceDemo": "Add udhaar by voice (Demo)",
+  "expenses": "Expenses",
+  "addExpense": "Add expense",
+  "whatDidYouSpendOn": "What did you spend on?",
+  "category": "Category",
+  "totalExpenses": "Total expenses",
+  "noExpensesYet": "No expenses recorded yet.",
+  "listen": "Listen",
+  "totalSales": "Total sales",
+  "tapToAddOrView": "Tap to add or view",
+  "estimatedProfit": "Estimated profit",
+  "profit": "Profit",
+  "someCostPricesMissing": "Some cost prices missing",
+  "attentionLowStock": "Attention · Low stock",
+  "tapToRestock": "Tap to restock",
+  "recentBills": "Recent bills",
+  "reversal": "Reversal",
+  "reverseBill": "Reverse bill",
+  "reverseBillTitle": "Reverse {billNo}?",
+  "@reverseBillTitle": {
+    "placeholders": {
+      "billNo": {"type": "String"}
+    }
+  },
+  "reverseBillBody": "This creates a reversal entry, restores stock, and updates khata if needed. Originals are never deleted.",
+  "reverse": "Reverse",
+  "chooseYourLanguage": "Choose your language",
+  "speakYourShopName": "Speak your shop name",
+  "heardShopName": "Heard shop name",
+  "speakYourFirstBill": "Speak your first bill",
+  "firstBillExample": "Example: \"2 kilo aata, 1 litre tel\"",
+  "getStarted": "Get started",
+  "shopDetails": "Shop details",
+  "shopName": "Shop name",
+  "saveShopName": "Save shop name",
+  "shopNameSaved": "Shop name saved.",
+  "language": "Language",
+  "voiceDemoTools": "Voice & Demo tools",
+  "testTooNoisy": "Test: Too noisy",
+  "testAskMissingPrice": "Test: Ask missing price",
+  "testNoInternet": "Test: No internet",
+  "testMicDenied": "Test: Mic permission denied",
+  "openFirstRunSetup": "Open First Run setup",
+  "resetDemoData": "Reset demo data",
+  "resetDemoDataBody": "This restores the default Shree Ganesh Kirana seed products, customers, bills, and expenses.",
+  "demoDataReset": "Demo data reset.",
+  "catShop": "Shop",
+  "catDelivery": "Delivery",
+  "catPackaging": "Packaging",
+  "catWages": "Wages",
+  "catUtility": "Utility",
+  "prodAata": "Aata",
+  "prodToorDal": "Toor dal",
+  "prodJeera": "Jeera",
+  "prodCheeni": "Cheeni",
+  "prodTel": "Tel",
+  "prodMoongDal": "Moong dal",
+  "expTransportTempo": "Transport / Tempo",
+  "expChaiSnacks": "Chai & snacks",
+  "expCarryBags": "Carry bags",
+  "whatIsPrice": "What is the price?",
+  "orChoice": "{a} or {b}?",
+  "@orChoice": {
+    "placeholders": {
+      "a": {"type": "String"},
+      "b": {"type": "String"}
+    }
+  }
+}

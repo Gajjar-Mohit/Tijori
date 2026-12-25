@@ -1,12 +1,14 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
+import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/money/money.dart';
 import '../../../core/units/units.dart';
 import '../../../data/database/app_database.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/bill_row.dart';
 import '../../../shared/widgets/doubtful_row.dart';
 import '../application/bill_draft_controller.dart';
@@ -65,7 +67,10 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
     }
   }
 
-  Future<void> _editLineDialog(DraftBillLine line) async {
+  Future<void> _editLineDialog(
+    AppLocalizations l10n,
+    DraftBillLine line,
+  ) async {
     final qtyCtrl = TextEditingController(
       text: formatQuantity(line.baseQuantity, line.unit),
     );
@@ -80,7 +85,9 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
     final updated = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Edit ${line.name}'),
+        title: Text(
+          l10n.editItemTitle(CatalogLocalizer.productName(l10n, line.name)),
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -88,7 +95,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
               controller: qtyCtrl,
               decoration: InputDecoration(
                 labelText:
-                    'Quantity (${line.unit.rateLabel} / ${line.unit.baseLabel})',
+                    '${l10n.unit} (${line.unit.rateLabel} / ${line.unit.baseLabel})',
               ),
             ),
             const SizedBox(height: TijoriSpacing.sm),
@@ -98,7 +105,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
                 decimal: true,
               ),
               decoration: InputDecoration(
-                labelText: 'Rate per ${line.unit.rateLabel} (₹)',
+                labelText: l10n.ratePerUnit(line.unit.rateLabel),
               ),
             ),
           ],
@@ -112,11 +119,11 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
               Navigator.pop(ctx, false);
             },
             style: TextButton.styleFrom(foregroundColor: TijoriColors.danger),
-            child: const Text('Remove'),
+            child: Text(l10n.remove),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+            child: Text(l10n.cancel),
           ),
           ElevatedButton(
             onPressed: () {
@@ -129,7 +136,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
               }
               Navigator.pop(ctx, true);
             },
-            child: const Text('Save'),
+            child: Text(l10n.save),
           ),
         ],
       ),
@@ -139,7 +146,10 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
     if (updated == true && mounted) setState(() => _error = null);
   }
 
-  Future<void> _pickCustomer(List<Customer> customers) async {
+  Future<void> _pickCustomer(
+    AppLocalizations l10n,
+    List<Customer> customers,
+  ) async {
     final chosen = await showModalBottomSheet<Customer>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -148,7 +158,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
           padding: const EdgeInsets.all(TijoriSpacing.md),
           children: [
             Text(
-              'Select customer for Udhaar',
+              l10n.selectCustomerForUdhaar,
               style: TijoriText.headlineSm(ctx),
             ),
             const SizedBox(height: TijoriSpacing.sm),
@@ -156,7 +166,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
               ListTile(
                 title: Text(c.name, style: TijoriText.titleMd(ctx)),
                 trailing: Text(
-                  'Due ${formatInr(c.balanceDuePaise)}',
+                  l10n.dueAmount(formatInr(c.balanceDuePaise)),
                   style: TijoriText.labelMd(ctx)
                       .copyWith(color: TijoriColors.danger),
                 ),
@@ -173,6 +183,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final draft = ref.watch(billDraftControllerProvider);
     final customers = ref.watch(customersStreamProvider).value ?? const [];
 
@@ -219,8 +230,8 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
                                 const SizedBox(width: TijoriSpacing.xs),
                                 Text(
                                   draft.doubtCount == 1
-                                      ? 'One question left'
-                                      : '${draft.doubtCount} questions left',
+                                      ? l10n.oneQuestionLeft
+                                      : l10n.questionsLeft(draft.doubtCount),
                                   style: TijoriText.labelSm(context)
                                       .copyWith(color: TijoriColors.primary),
                                 ),
@@ -229,7 +240,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
                           ),
                         const SizedBox(height: TijoriSpacing.xs),
                         Text(
-                          'Confirm bill',
+                          l10n.confirmBill,
                           style: TijoriText.headlineSm(context),
                         ),
                       ],
@@ -238,7 +249,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text('Total', style: TijoriText.labelSm(context)),
+                      Text(l10n.total, style: TijoriText.labelSm(context)),
                       Text(
                         formatInr(draft.totalPaise),
                         style: TijoriText.amountMobile(context),
@@ -264,13 +275,13 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
                         child: Column(
                           children: [
                             Text(
-                              'No items in this bill yet.',
+                              l10n.noItemsInBill,
                               style: TijoriText.titleMd(context),
                             ),
                             const SizedBox(height: TijoriSpacing.sm),
                             OutlinedButton(
                               onPressed: () => context.push('/manual-entry'),
-                              child: const Text('Add items manually'),
+                              child: Text(l10n.addItemsManually),
                             ),
                           ],
                         ),
@@ -287,7 +298,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
                                 height: 1,
                                 color: TijoriColors.hairline,
                               ),
-                            _buildLineWidget(draft.lines[i]),
+                            _buildLineWidget(l10n, draft.lines[i]),
                           ],
                         ],
                       ),
@@ -303,7 +314,11 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
                           const SizedBox(width: TijoriSpacing.sm),
                         Expanded(
                           child: ChoiceChip(
-                            label: Center(child: Text(mode.label)),
+                            label: Center(
+                              child: Text(
+                                CatalogLocalizer.paymentMode(l10n, mode.key),
+                              ),
+                            ),
                             selected: draft.paymentMode == mode,
                             selectedColor: TijoriColors.primary,
                             labelStyle: TijoriText.labelMd(context).copyWith(
@@ -317,7 +332,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
                                   .setPaymentMode(mode);
                               if (mode == PaymentMode.udhaar &&
                                   customers.isNotEmpty) {
-                                _pickCustomer(customers);
+                                _pickCustomer(l10n, customers);
                               }
                             },
                           ),
@@ -335,7 +350,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Text(
-                              'Cash received',
+                              l10n.cashReceived,
                               style: TijoriText.labelMd(context),
                             ),
                             const SizedBox(height: TijoriSpacing.sm),
@@ -374,7 +389,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
                                       ),
                                       const SizedBox(width: TijoriSpacing.xs),
                                       Text(
-                                        'Change to return',
+                                        l10n.changeToReturn,
                                         style: TijoriText.labelMd(
                                           context,
                                         ).copyWith(color: TijoriColors.success),
@@ -404,15 +419,15 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
                           color: TijoriColors.primary,
                         ),
                         title: Text(
-                          draft.customerName ?? 'Choose customer',
+                          draft.customerName ?? l10n.chooseCustomer,
                           style: TijoriText.titleMd(context),
                         ),
                         subtitle: Text(
-                          'Adds ${formatInr(draft.totalPaise)} to Khata',
+                          l10n.addsToKhata(formatInr(draft.totalPaise)),
                           style: TijoriText.labelMd(context),
                         ),
                         trailing: const Icon(Icons.chevron_right_rounded),
-                        onTap: () => _pickCustomer(customers),
+                        onTap: () => _pickCustomer(l10n, customers),
                       ),
                     ),
 
@@ -428,14 +443,14 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
               ),
             ),
 
-            // Footer buttons (matches Stitch Confirm screen)
+            // Footer buttons
             Padding(
               padding: const EdgeInsets.all(TijoriSpacing.md),
               child: Row(
                 children: [
                   OutlinedButton(
                     onPressed: () => context.push('/manual-entry'),
-                    child: const Text('Edit'),
+                    child: Text(l10n.edit),
                   ),
                   const SizedBox(width: TijoriSpacing.sm),
                   Expanded(
@@ -444,7 +459,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
                           ? null
                           : _saveBill,
                       icon: const Icon(Icons.check_circle_outline_rounded),
-                      label: Text(_submitting ? 'Saving...' : 'Yes, save bill'),
+                      label: Text(_submitting ? l10n.saving : l10n.yesSaveBill),
                     ),
                   ),
                 ],
@@ -456,11 +471,19 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
     );
   }
 
-  Widget _buildLineWidget(DraftBillLine line) {
+  Widget _buildLineWidget(AppLocalizations l10n, DraftBillLine line) {
+    final localizedName = CatalogLocalizer.productName(l10n, line.name);
     final doubt = line.doubt;
     if (doubt != null) {
       final buttons = <DoubtChoiceButton>[];
+      String question = doubt.question;
       if (doubt.kind == DoubtKind.quantityOrUnit) {
+        if (doubt.choices.length >= 2) {
+          question = l10n.orChoice(
+            doubt.choices[0].label,
+            doubt.choices[1].label,
+          );
+        }
         for (final choice in doubt.choices) {
           buttons.add(
             DoubtChoiceButton(
@@ -472,6 +495,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
           );
         }
       } else if (doubt.kind == DoubtKind.missingPrice) {
+        question = l10n.whatIsPrice;
         for (final p in doubt.priceChoicesPaise) {
           buttons.add(
             DoubtChoiceButton(
@@ -486,7 +510,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
         for (final choice in doubt.itemChoices) {
           buttons.add(
             DoubtChoiceButton(
-              label: choice.name,
+              label: CatalogLocalizer.productName(l10n, choice.name),
               onPressed: () => ref
                   .read(billDraftControllerProvider.notifier)
                   .resolveProductChoice(line.lineId, choice),
@@ -496,8 +520,8 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
       }
 
       return DoubtfulRow(
-        title: line.name,
-        question: doubt.question,
+        title: localizedName,
+        question: question,
         amountText: line.unitPricePaise > 0
             ? formatInr(line.lineTotalPaise)
             : '₹—',
@@ -506,14 +530,14 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
     }
 
     return BillRow(
-      title: line.name,
+      title: localizedName,
       subtitle: formatQuantityByRate(
         baseQuantity: line.baseQuantity,
         ratePaise: line.unitPricePaise,
         unit: line.unit,
       ),
       amountText: formatInr(line.lineTotalPaise),
-      onTap: () => _editLineDialog(line),
+      onTap: () => _editLineDialog(l10n, line),
     );
   }
 }

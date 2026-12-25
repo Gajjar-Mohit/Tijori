@@ -1,16 +1,22 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
+import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/money/money.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/bill_row.dart';
 
 /// Shop expenses ledger (linked from Hisaab).
 class ExpensesScreen extends ConsumerWidget {
   const ExpensesScreen({super.key});
 
-  Future<void> _addExpenseDialog(BuildContext context, WidgetRef ref) async {
+  Future<void> _addExpenseDialog(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l10n,
+  ) async {
     final titleCtrl = TextEditingController();
     final amountCtrl = TextEditingController();
     var category = 'Shop';
@@ -19,15 +25,13 @@ class ExpensesScreen extends ConsumerWidget {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Add expense'),
+          title: Text(l10n.addExpense),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
                 controller: titleCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'What did you spend on?',
-                ),
+                decoration: InputDecoration(labelText: l10n.whatDidYouSpendOn),
               ),
               const SizedBox(height: TijoriSpacing.sm),
               TextField(
@@ -35,21 +39,27 @@ class ExpensesScreen extends ConsumerWidget {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
-                decoration: const InputDecoration(labelText: 'Amount (₹)'),
+                decoration: InputDecoration(labelText: l10n.amountLabel),
               ),
               const SizedBox(height: TijoriSpacing.sm),
               DropdownButtonFormField<String>(
                 initialValue: category,
-                decoration: const InputDecoration(labelText: 'Category'),
-                items: const [
-                  DropdownMenuItem(value: 'Shop', child: Text('Shop')),
-                  DropdownMenuItem(value: 'Delivery', child: Text('Delivery')),
+                decoration: InputDecoration(labelText: l10n.category),
+                items: [
+                  DropdownMenuItem(value: 'Shop', child: Text(l10n.catShop)),
+                  DropdownMenuItem(
+                    value: 'Delivery',
+                    child: Text(l10n.catDelivery),
+                  ),
                   DropdownMenuItem(
                     value: 'Packaging',
-                    child: Text('Packaging'),
+                    child: Text(l10n.catPackaging),
                   ),
-                  DropdownMenuItem(value: 'Wages', child: Text('Wages')),
-                  DropdownMenuItem(value: 'Utility', child: Text('Utility')),
+                  DropdownMenuItem(value: 'Wages', child: Text(l10n.catWages)),
+                  DropdownMenuItem(
+                    value: 'Utility',
+                    child: Text(l10n.catUtility),
+                  ),
                 ],
                 onChanged: (v) {
                   if (v != null) setDialogState(() => category = v);
@@ -60,7 +70,7 @@ class ExpensesScreen extends ConsumerWidget {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
+              child: Text(l10n.cancel),
             ),
             ElevatedButton(
               onPressed: () async {
@@ -77,7 +87,7 @@ class ExpensesScreen extends ConsumerWidget {
                     );
                 if (ctx.mounted) Navigator.pop(ctx);
               },
-              child: const Text('Save'),
+              child: Text(l10n.save),
             ),
           ],
         ),
@@ -89,17 +99,18 @@ class ExpensesScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
     final expenses = ref.watch(expensesStreamProvider).value ?? const [];
     final total = expenses.fold(0, (s, e) => s + e.amountPaise);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Expenses')),
+      appBar: AppBar(title: Text(l10n.expenses)),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _addExpenseDialog(context, ref),
+        onPressed: () => _addExpenseDialog(context, ref, l10n),
         backgroundColor: TijoriColors.primary,
         foregroundColor: TijoriColors.surface,
         icon: const Icon(Icons.add_rounded),
-        label: const Text('Add expense'),
+        label: Text(l10n.addExpense),
       ),
       body: SafeArea(
         child: ListView(
@@ -111,7 +122,10 @@ class ExpensesScreen extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Total expenses', style: TijoriText.labelMd(context)),
+                    Text(
+                      l10n.totalExpenses,
+                      style: TijoriText.labelMd(context),
+                    ),
                     const SizedBox(height: TijoriSpacing.xs),
                     Align(
                       alignment: Alignment.centerRight,
@@ -131,7 +145,7 @@ class ExpensesScreen extends ConsumerWidget {
                 child: Padding(
                   padding: const EdgeInsets.all(TijoriSpacing.lg),
                   child: Text(
-                    'No expenses recorded yet.',
+                    l10n.noExpensesYet,
                     textAlign: TextAlign.center,
                     style: TijoriText.body(context)
                         .copyWith(color: TijoriColors.muted),
@@ -147,8 +161,14 @@ class ExpensesScreen extends ConsumerWidget {
                       if (i > 0)
                         const Divider(height: 1, color: TijoriColors.hairline),
                       BillRow(
-                        title: expenses[i].title,
-                        subtitle: expenses[i].category,
+                        title: CatalogLocalizer.expenseTitle(
+                          l10n,
+                          expenses[i].title,
+                        ),
+                        subtitle: CatalogLocalizer.category(
+                          l10n,
+                          expenses[i].category,
+                        ),
                         amountText: formatInr(expenses[i].amountPaise),
                         amountColor: TijoriColors.danger,
                       ),

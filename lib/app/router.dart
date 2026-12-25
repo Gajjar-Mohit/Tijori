@@ -17,8 +17,9 @@ import 'app_providers.dart';
 import 'scaffold_shell.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
-  final settingsAsync = ref.watch(settingsStreamProvider);
-  final onboardingDone = settingsAsync.value?.onboardingDone ?? true;
+  // Read once so changing language/shopName in Settings never resets navigation.
+  final onboardingDone =
+      ref.read(settingsStreamProvider).value?.onboardingDone ?? true;
 
   return GoRouter(
     initialLocation: onboardingDone ? '/counter' : '/first-run',

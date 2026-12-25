@@ -47,6 +47,9 @@ dependencies:
   printing: ^6.0.0
   google_fonts: ^9.0.0
   uuid: ^4.7.0
+  flutter_localizations:
+    sdk: flutter
+  intl: any
 
 dev_dependencies:
   flutter_test:
@@ -74,6 +77,7 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  generate: true
 
   assets:
     - assets/icon.png

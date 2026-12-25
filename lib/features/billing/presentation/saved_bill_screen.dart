@@ -1,12 +1,14 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
+import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/money/money.dart';
 import '../../../core/share/bill_receipt.dart';
 import '../../../data/repositories/shop_repository.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/tijori_logo.dart';
 import '../../../shared/widgets/voice_dial.dart';
 
@@ -18,10 +20,12 @@ class SavedBillScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
     final repo = ref.watch(shopRepositoryProvider);
-    final shopName =
+    final rawShopName =
         ref.watch(settingsStreamProvider).value?.shopName ??
         'Shree Ganesh Kirana';
+    final shopName = CatalogLocalizer.shopName(l10n, rawShopName);
 
     return Scaffold(
       body: SafeArea(
@@ -37,25 +41,42 @@ class SavedBillScreen extends ConsumerWidget {
 
             final subtitle =
                 bill.paymentMode == 'cash' && bill.cashReceivedPaise > 0
-                ? '${items.length} items · Cash ${formatInr(bill.cashReceivedPaise)} · Change ${formatInr(bill.changePaise)}'
-                : '${items.length} items · ${bill.paymentMode.toUpperCase()} · ${bill.billNumber}';
+                ? l10n.savedCashSummary(
+                    items.length,
+                    formatInr(bill.cashReceivedPaise),
+                    formatInr(bill.changePaise),
+                  )
+                : l10n.savedModeSummary(
+                    items.length,
+                    CatalogLocalizer.paymentMode(l10n, bill.paymentMode),
+                    bill.billNumber,
+                  );
 
             return Padding(
               padding: const EdgeInsets.all(TijoriSpacing.md),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Top bar
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          const TijoriLogo(size: 36),
-                          const SizedBox(width: TijoriSpacing.sm),
-                          Text(shopName, style: TijoriText.labelMd(context)),
-                        ],
+                      Flexible(
+                        child: Row(
+                          children: [
+                            const TijoriLogo(size: 36),
+                            const SizedBox(width: TijoriSpacing.sm),
+                            Flexible(
+                              child: Text(
+                                shopName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TijoriText.labelMd(context),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: TijoriSpacing.sm),
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: TijoriSpacing.sm,
@@ -76,7 +97,7 @@ class SavedBillScreen extends ConsumerWidget {
                             ),
                             const SizedBox(width: TijoriSpacing.xs),
                             Text(
-                              'Vault locked',
+                              l10n.vaultLocked,
                               style: TijoriText.labelSm(context)
                                   .copyWith(color: TijoriColors.success),
                             ),
@@ -86,21 +107,21 @@ class SavedBillScreen extends ConsumerWidget {
                     ],
                   ),
 
-                  // Closed green Voice Dial
                   Expanded(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const VoiceDial(
+                        VoiceDial(
                           state: VoiceDialState.saved,
                           size: TijoriSpacing.dialLarge,
                           showGlow: false,
+                          semanticLabel: l10n.billSaved,
                         ),
                         const SizedBox(height: TijoriSpacing.lg),
                         Text(
                           bill.status == 'reversal'
-                              ? 'Bill reversed'
-                              : 'Bill saved',
+                              ? l10n.billReversed
+                              : l10n.billSaved,
                           style: TijoriText.headline(context).copyWith(
                             color: bill.status == 'reversal'
                                 ? TijoriColors.danger
@@ -123,7 +144,6 @@ class SavedBillScreen extends ConsumerWidget {
                     ),
                   ),
 
-                  // Actions
                   ElevatedButton.icon(
                     onPressed: () => BillReceiptHelper.shareBill(
                       shopName: shopName,
@@ -134,7 +154,7 @@ class SavedBillScreen extends ConsumerWidget {
                       backgroundColor: TijoriColors.success,
                     ),
                     icon: const Icon(Icons.share_rounded),
-                    label: const Text('Send on WhatsApp'),
+                    label: Text(l10n.sendOnWhatsApp),
                   ),
                   const SizedBox(height: TijoriSpacing.sm),
                   Row(
@@ -147,7 +167,7 @@ class SavedBillScreen extends ConsumerWidget {
                             items: items,
                           ),
                           icon: const Icon(Icons.print_rounded),
-                          label: const Text('Print'),
+                          label: Text(l10n.print),
                         ),
                       ),
                       const SizedBox(width: TijoriSpacing.sm),
@@ -155,7 +175,7 @@ class SavedBillScreen extends ConsumerWidget {
                         child: ElevatedButton.icon(
                           onPressed: () => context.go('/counter'),
                           icon: const Icon(Icons.add_circle_outline_rounded),
-                          label: const Text('Next bill'),
+                          label: Text(l10n.nextBill),
                         ),
                       ),
                     ],

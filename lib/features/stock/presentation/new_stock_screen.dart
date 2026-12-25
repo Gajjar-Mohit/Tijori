@@ -1,16 +1,18 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
+import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/money/money.dart';
 import '../../../core/units/units.dart';
 import '../../../core/voice/voice_command.dart';
 import '../../../core/voice/voice_providers.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/repositories/shop_repository.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/demo_badge.dart';
 
 /// New Stock — Supplier Bill screen matching Stitch "New Stock — Supplier Bill".
@@ -93,15 +95,17 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
         _isDemoScan = draft.isDemo;
         _rows = matched;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      setState(() => _error = 'Could not read bill photo.');
+      setState(
+        () => _error = AppLocalizations.of(context)!.couldNotReadBillPhoto,
+      );
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  Future<void> _editRow(_EditableStockRow row) async {
+  Future<void> _editRow(AppLocalizations l10n, _EditableStockRow row) async {
     final qtyCtrl = TextEditingController(
       text: formatQuantity(row.baseQuantity, row.unit),
     );
@@ -113,14 +117,18 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Edit ${row.product.name}'),
+        title: Text(
+          l10n.editItemTitle(
+            CatalogLocalizer.productName(l10n, row.product.name),
+          ),
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: qtyCtrl,
               decoration: InputDecoration(
-                labelText: 'Quantity (${row.unit.rateLabel})',
+                labelText: '${l10n.unit} (${row.unit.rateLabel})',
               ),
             ),
             const SizedBox(height: TijoriSpacing.sm),
@@ -130,7 +138,7 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
                 decimal: true,
               ),
               decoration: InputDecoration(
-                labelText: 'Cost per ${row.unit.rateLabel} (₹)',
+                labelText: l10n.costPricePerUnit(row.unit.rateLabel),
               ),
             ),
           ],
@@ -142,7 +150,7 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
               Navigator.pop(ctx);
             },
             style: TextButton.styleFrom(foregroundColor: TijoriColors.danger),
-            child: const Text('Remove'),
+            child: Text(l10n.remove),
           ),
           ElevatedButton(
             onPressed: () {
@@ -156,7 +164,7 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
               }
               Navigator.pop(ctx);
             },
-            child: const Text('Update'),
+            child: Text(l10n.update),
           ),
         ],
       ),
@@ -165,7 +173,7 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
     costCtrl.dispose();
   }
 
-  Future<void> _saveStock() async {
+  Future<void> _saveStock(AppLocalizations l10n) async {
     if (_saving || _rows.isEmpty) return;
     setState(() {
       _saving = true;
@@ -194,7 +202,7 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Added ${_rows.length} items to stock.'),
+          content: Text(l10n.addedToStockMsg(_rows.length)),
           backgroundColor: TijoriColors.success,
         ),
       );
@@ -209,6 +217,7 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final totalCost = _rows.fold(0, (s, r) => s + r.lineTotalPaise);
 
     return Scaffold(
@@ -216,7 +225,7 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('New stock'),
+            Text(l10n.newStock),
             Text(
               '$_supplierName · $_billRef',
               style: TijoriText.labelSm(context),
@@ -225,9 +234,9 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
         ),
         actions: [
           if (_isDemoScan)
-            const Padding(
-              padding: EdgeInsets.only(right: TijoriSpacing.md),
-              child: DemoBadge(label: 'Demo'),
+            Padding(
+              padding: const EdgeInsets.only(right: TijoriSpacing.md),
+              child: DemoBadge(label: l10n.demo),
             ),
         ],
       ),
@@ -240,7 +249,6 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
                     child: ListView(
                       padding: const EdgeInsets.all(TijoriSpacing.md),
                       children: [
-                        // Photo scanned banner
                         Card(
                           child: ListTile(
                             leading: const Icon(
@@ -248,11 +256,11 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
                               color: TijoriColors.primary,
                             ),
                             title: Text(
-                              'Supplier bill photo',
+                              l10n.supplierBillPhoto,
                               style: TijoriText.titleMd(context),
                             ),
                             subtitle: Text(
-                              '${_rows.length} items · Tap to edit',
+                              l10n.itemsTapToEdit(_rows.length),
                               style: TijoriText.labelMd(context),
                             ),
                             trailing: Text(
@@ -271,7 +279,7 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
                               child: Column(
                                 children: [
                                   Text(
-                                    'No items scanned yet.',
+                                    l10n.noItemsScanned,
                                     style: TijoriText.titleMd(context),
                                   ),
                                   const SizedBox(height: TijoriSpacing.sm),
@@ -280,7 +288,7 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
                                     icon: const Icon(
                                       Icons.document_scanner_outlined,
                                     ),
-                                    label: const Text('Scan Demo bill #418'),
+                                    label: Text(l10n.scanDemoBill),
                                   ),
                                 ],
                               ),
@@ -300,7 +308,10 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
                                   ListTile(
                                     minTileHeight: TijoriSpacing.minTouch,
                                     title: Text(
-                                      _rows[i].product.name,
+                                      CatalogLocalizer.productName(
+                                        l10n,
+                                        _rows[i].product.name,
+                                      ),
                                       style: TijoriText.titleMd(context),
                                     ),
                                     subtitle: Text(
@@ -326,7 +337,7 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
                                         ),
                                       ],
                                     ),
-                                    onTap: () => _editRow(_rows[i]),
+                                    onTap: () => _editRow(l10n, _rows[i]),
                                   ),
                                 ],
                               ],
@@ -352,16 +363,16 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
                         OutlinedButton.icon(
                           onPressed: () => context.push('/listening'),
                           icon: const Icon(Icons.mic_rounded),
-                          label: const Text('Speak to edit anything'),
+                          label: Text(l10n.speakToEditAnything),
                         ),
                         const SizedBox(height: TijoriSpacing.sm),
                         ElevatedButton.icon(
                           onPressed: (_saving || _rows.isEmpty)
                               ? null
-                              : _saveStock,
+                              : () => _saveStock(l10n),
                           icon: const Icon(Icons.check_circle_outline_rounded),
                           label: Text(
-                            _saving ? 'Adding...' : 'Yes, add to stock',
+                            _saving ? l10n.adding : l10n.yesAddToStock,
                           ),
                         ),
                       ],

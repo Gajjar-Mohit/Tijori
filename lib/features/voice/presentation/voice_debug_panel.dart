@@ -1,8 +1,9 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/voice/fake_voice_services.dart';
+import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/demo_badge.dart';
 import '../application/voice_session_controller.dart';
 
@@ -35,6 +36,7 @@ class _VoiceDebugPanelState extends ConsumerState<VoiceDebugPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Container(
       margin: const EdgeInsets.only(top: TijoriSpacing.sm),
       decoration: BoxDecoration(
@@ -52,11 +54,11 @@ class _VoiceDebugPanelState extends ConsumerState<VoiceDebugPanel> {
         ),
         title: Row(
           children: [
-            const DemoBadge(label: 'Demo'),
+            DemoBadge(label: l10n.demo),
             const SizedBox(width: TijoriSpacing.sm),
             Expanded(
               child: Text(
-                'Simulated voice input',
+                l10n.simulatedVoiceInput,
                 style: TijoriText.labelMd(context)
                     .copyWith(color: TijoriColors.primary),
               ),
@@ -70,13 +72,13 @@ class _VoiceDebugPanelState extends ConsumerState<VoiceDebugPanel> {
                 child: TextField(
                   controller: _ctrl,
                   onSubmitted: (_) => _submit(),
-                  decoration: const InputDecoration(
-                    hintText: 'Type transcript (e.g. 2 kilo aata)',
+                  decoration: InputDecoration(
+                    hintText: l10n.typeTranscriptHint,
                   ),
                 ),
               ),
               const SizedBox(width: TijoriSpacing.sm),
-              ElevatedButton(onPressed: _submit, child: const Text('Send')),
+              ElevatedButton(onPressed: _submit, child: Text(l10n.send)),
             ],
           ),
           const SizedBox(height: TijoriSpacing.sm),
