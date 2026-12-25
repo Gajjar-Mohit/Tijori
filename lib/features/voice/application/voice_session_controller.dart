@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/app_providers.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../core/logging/logger.dart';
 import '../../../core/money/money.dart';
 import '../../../core/units/units.dart';
 import '../../../core/voice/command_validator.dart';
@@ -65,6 +66,11 @@ class VoiceSessionState {
 class VoiceSessionController extends Notifier<VoiceSessionState> {
   StreamSubscription<TranscriptEvent>? _sub;
 
+  /// Finals are handled one at a time so two cannot overwrite the draft.
+  Future<void> _queue = Future<void>.value();
+  String _committed = '';
+  bool _active = true;
+
   @override
   VoiceSessionState build() {
     final stt = ref.watch(speechToTextProvider);
@@ -78,20 +84,31 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
 
   Future<void> startListening() async {
     final stt = ref.read(speechToTextProvider);
-    await stt.start();
+    _active = true;
+    if (!stt.isListening) _committed = '';
+    // Set state first so an error raised by start() is not overwritten.
     state = state.copyWith(
       mode: VoiceSessionMode.listening,
+      transcript: _committed,
       message: '',
       clearNavigation: true,
     );
+    await stt.start();
   }
 
   Future<void> stopListening() async {
     final stt = ref.read(speechToTextProvider);
     await stt.stop();
+    await _queue;
     if (state.mode == VoiceSessionMode.listening) {
       state = state.copyWith(mode: VoiceSessionMode.idle);
     }
+  }
+
+  /// Closes the mic when the screen goes away and ignores late results.
+  Future<void> cancelListening(SpeechToText stt) async {
+    _active = false;
+    await stt.stop();
   }
 
   void clearPendingNavigation() {
@@ -105,6 +122,8 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
   /// Debug/demo helper: plays a scripted scenario or typed transcript through
   /// the exact same SpeechToText stream that Sarvam ASR will feed in Part 2.
   Future<void> runScenario(FakeScenario scenario) async {
+    _active = true;
+    _committed = '';
     final stt = ref.read(speechToTextProvider);
     if (stt is FakeSpeechToText) {
       if (scenario.simulatedError != null) {
@@ -124,6 +143,8 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
   }
 
   Future<void> submitTypedTranscript(String text) async {
+    _active = true;
+    _committed = '';
     final stt = ref.read(speechToTextProvider);
     if (stt is FakeSpeechToText) {
       state = state.copyWith(
@@ -138,16 +159,31 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
     }
   }
 
-  Future<void> _onTranscriptEvent(TranscriptEvent event) async {
+  void _onTranscriptEvent(TranscriptEvent event) {
+    if (!_active) return;
     switch (event) {
       case PartialTranscriptEvent(:final text):
         state = state.copyWith(
-          mode: VoiceSessionMode.listening,
-          transcript: text,
+          // Keep an open question visible while the user is still talking.
+          mode: state.mode == VoiceSessionMode.needsAnswer
+              ? null
+              : VoiceSessionMode.listening,
+          transcript: '$_committed $text'.trim(),
         );
       case FinalTranscriptEvent(:final text):
-        state = state.copyWith(transcript: text);
-        await handleFinalTranscript(text);
+        _committed = '$_committed $text'.trim();
+        state = state.copyWith(transcript: _committed);
+        _queue = _queue
+            .then((_) async {
+              if (!_active) return;
+              await handleFinalTranscript(text);
+            })
+            .catchError((Object e) {
+              AppLogger.warn(
+                'VoiceSession',
+                'Command failed: ${e.runtimeType}',
+              );
+            });
       case SpeechErrorEvent(:final error):
         final mode = switch (error.code) {
           VoiceErrorCode.tooNoisy => VoiceSessionMode.tooNoisy,
@@ -162,7 +198,7 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
   Future<void> handleFinalTranscript(String transcript) async {
     state = state.copyWith(
       mode: VoiceSessionMode.thinking,
-      transcript: transcript,
+      transcript: _committed.isEmpty ? transcript : null,
     );
     final parser = ref.read(intentParserProvider);
     final validator = ref.read(commandValidatorProvider);
@@ -195,7 +231,10 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
       case NeedsClarificationOutcome(:final question, :final draft):
         if (draft != null) draftController.replaceDraft(draft);
         state = state.copyWith(
-          mode: VoiceSessionMode.needsAnswer,
+          // Noise or an unclear phrase is not a question: keep listening.
+          mode: command is UnknownCommand
+              ? VoiceSessionMode.listening
+              : VoiceSessionMode.needsAnswer,
           message: question,
           lastCommand: command,
         );

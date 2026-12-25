@@ -306,7 +306,16 @@ class FakeIntentParser implements IntentParser {
     }
 
     // Comma-separated bill items: e.g. "3 kilo aata, 4 kilo toor dal, aadha kilo jeera, 2 kilo cheeni, 1 litre tel"
-    final segments = normalized
+    // Speech often has no commas: "1 kg aata 2 kg cheeni". Start a new item
+    // wherever a quantity with a unit follows a word.
+    final separated = normalized.replaceAll(
+      RegExp(
+        r'(?<=[a-zA-Z]\s)(?=\d+(?:\.\d+)?\s*(?:kg|g|gm|litre|liter|ltr|l|ml|pc|pcs)\b)',
+        caseSensitive: false,
+      ),
+      ', ',
+    );
+    final segments = separated
         .split(RegExp(r',|\band\b|\baur\b|\bane\b|;', caseSensitive: false))
         .map((e) => e.trim())
         .where((e) => e.isNotEmpty)

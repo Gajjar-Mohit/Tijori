@@ -1,278 +1,243 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
-import 'package:http/http.dart' as http;
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
 import '../../core/errors/app_error.dart';
 import '../../core/logging/logger.dart';
+import '../../core/voice/sarvam_realtime_protocol.dart';
 import '../../core/voice/speech_to_text.dart';
 
-/// Real Sarvam AI Speech-to-Text implementation using `saaras:v4`.
+/// Live speech-to-text over Sarvam's realtime WebSocket (`saaras:v4`).
 ///
-/// Verified against `docs.sarvam.ai`:
-/// - Endpoint: `POST https://api.sarvam.ai/speech-to-text` (`multipart/form-data`)
-/// - Auth header: `api-subscription-key` (stored only in secure storage, never logged)
-/// - Audio: 16 kHz mono WAV (`pcm16bits`), max 25 s (under 30 s REST limit)
-/// - Mode: `translit` so Hindi/Gujarati/English orders return Romanized text
-///   that our deterministic local parser handles with zero extra LLM credits.
+/// Emits a partial for the words being spoken and a final after each pause.
+/// The mic stays open until [stop].
 class SarvamSpeechToText implements SpeechToText {
   SarvamSpeechToText({
     required this._apiKey,
     AudioRecorder? recorder,
-    http.Client? client,
-  }) : _recorder = recorder ?? AudioRecorder(),
-       _client = client ?? http.Client();
-
-  static final Uri _endpoint = Uri.parse(
-    'https://api.sarvam.ai/speech-to-text',
-  );
-  static const Duration _maxDuration = Duration(seconds: 25);
-  static const int _minBytes = 2048;
+    this._baseUrl = 'wss://api.sarvam.ai/speech-to-text-realtime/ws',
+  }) : _recorder = recorder ?? AudioRecorder();
 
   final String _apiKey;
+  final String _baseUrl;
   final AudioRecorder _recorder;
-  final http.Client _client;
   final StreamController<TranscriptEvent> _controller =
       StreamController<TranscriptEvent>.broadcast();
 
-  bool _isListening = false;
-  bool _stopping = false;
-  String? _currentPath;
-  Timer? _autoStopTimer;
+  _Session? _session;
 
   @override
   Stream<TranscriptEvent> get transcripts => _controller.stream;
 
   @override
-  bool get isListening => _isListening;
+  bool get isListening => _session != null;
 
   @override
   bool get isDemo => false;
 
   @override
-  Future<void> start({String languageCode = 'unknown'}) async {
-    if (_isListening || _stopping) return;
+  Future<void> start({String languageCode = 'auto'}) async {
+    if (_session != null) return;
+    final session = _Session();
+    _session = session;
+
     try {
-      final permitted = await _recorder.hasPermission();
-      if (!permitted) {
-        _controller.add(
-          const SpeechErrorEvent(
-            VoiceError(
-              VoiceErrorCode.permissionDenied,
-              'Allow microphone access to create bills by voice.',
-            ),
+      if (!await _recorder.hasPermission()) {
+        await _fail(
+          session,
+          const VoiceError(
+            VoiceErrorCode.permissionDenied,
+            'Allow microphone access to create bills by voice.',
           ),
         );
         return;
       }
+      if (_session != session) return;
 
-      final dir = await getTemporaryDirectory();
-      final path = p.join(
-        dir.path,
-        'tijori_voice_${DateTime.now().millisecondsSinceEpoch}.wav',
-      );
-      _currentPath = path;
-
-      await _recorder.start(
+      // Start the mic before connecting so the first words are not lost.
+      final audio = await _recorder.startStream(
         const RecordConfig(
-          encoder: AudioEncoder.wav,
+          encoder: AudioEncoder.pcm16bits,
           sampleRate: 16000,
           numChannels: 1,
         ),
-        path: path,
       );
-      _isListening = true;
-      _controller.add(
-        const PartialTranscriptEvent('Listening... tap stop when done'),
-      );
+      if (_session != session) {
+        await _recorder.stop();
+        return;
+      }
+      session.audio = audio.listen((data) => _onAudio(session, data));
 
-      // Cap recording at 25 s to stay under Sarvam's 30 s limit and save credits.
-      _autoStopTimer?.cancel();
-      _autoStopTimer = Timer(_maxDuration, () {
-        unawaited(stop());
-      });
+      final socket = await WebSocket.connect(
+        sarvamRealtimeUri(
+          base: _baseUrl,
+          languageCode: languageCode == 'unknown' ? 'auto' : languageCode,
+        ).toString(),
+        headers: {'Api-Subscription-Key': _apiKey},
+      ).timeout(const Duration(seconds: 8));
+      if (_session != session) {
+        unawaited(socket.close());
+        return;
+      }
+      session.socket = socket;
+      socket.listen(
+        (raw) => _onMessage(session, raw),
+        onError: (Object _) => _onClosed(session),
+        onDone: () => _onClosed(session),
+      );
+      _flush(session);
+    } on SocketException {
+      await _fail(session, _offline);
+    } on TimeoutException {
+      await _fail(session, _offline);
+    } on WebSocketException catch (e) {
+      AppLogger.warn('SarvamSTT', 'Handshake failed: ${e.message}');
+      await _fail(
+        session,
+        const VoiceError(
+          VoiceErrorCode.unknown,
+          'Could not connect to Sarvam. Check the API key in Settings.',
+        ),
+      );
     } catch (e) {
-      _isListening = false;
-      AppLogger.warn('SarvamSTT', 'Mic start failed: $e');
-      _controller.add(
-        const SpeechErrorEvent(
-          VoiceError(
-            VoiceErrorCode.permissionDenied,
-            'Could not start microphone. Try manual entry.',
+      AppLogger.warn('SarvamSTT', 'Start failed: ${e.runtimeType}');
+      await _fail(
+        session,
+        const VoiceError(
+          VoiceErrorCode.unknown,
+          'Could not start the microphone. Try manual entry.',
+        ),
+      );
+    }
+  }
+
+  static const VoiceError _offline = VoiceError(
+    VoiceErrorCode.offline,
+    'No internet connection. Use manual entry.',
+  );
+
+  void _onAudio(_Session session, Uint8List data) {
+    session.buffer.addAll(data);
+    _flush(session);
+  }
+
+  /// Sends whole 100 ms chunks. Before the socket opens, audio stays buffered.
+  void _flush(_Session session, {bool all = false}) {
+    final socket = session.socket;
+    if (socket == null || socket.readyState != WebSocket.open) return;
+    var offset = 0;
+    while (session.buffer.length - offset >= kSarvamChunkBytes) {
+      socket.add(
+        sarvamAudioMessage(
+          session.buffer.sublist(offset, offset + kSarvamChunkBytes),
+        ),
+      );
+      offset += kSarvamChunkBytes;
+    }
+    if (all && session.buffer.length > offset) {
+      socket.add(sarvamAudioMessage(session.buffer.sublist(offset)));
+      offset = session.buffer.length;
+    }
+    session.buffer.removeRange(0, offset);
+  }
+
+  void _onMessage(_Session session, Object? raw) {
+    if (_session != session && !session.stopping) return;
+    switch (decodeSarvamMessage(raw)) {
+      case SarvamPartial(:final text):
+        _emit(PartialTranscriptEvent(text));
+      case SarvamFinal(:final text):
+        if (text.trim().isNotEmpty) _emit(FinalTranscriptEvent(text.trim()));
+      case SarvamSessionEnd():
+        session.complete();
+      case SarvamFailure(:final error):
+        unawaited(_fail(session, error));
+      case null:
+        break;
+    }
+  }
+
+  void _onClosed(_Session session) {
+    session.complete();
+    if (_session == session && !session.stopping) {
+      unawaited(
+        _fail(
+          session,
+          const VoiceError(
+            VoiceErrorCode.offline,
+            'Voice connection lost. Your bill is kept.',
           ),
         ),
       );
     }
+  }
+
+  Future<void> _fail(_Session session, VoiceError error) async {
+    if (_session != session) return;
+    _session = null;
+    session.complete();
+    await _release(session);
+    _emit(SpeechErrorEvent(error));
   }
 
   @override
   Future<void> stop() async {
-    if (!_isListening || _stopping) return;
-    _stopping = true;
-    _autoStopTimer?.cancel();
-    String? path = _currentPath;
-    _currentPath = null;
-
+    final session = _session;
+    if (session == null || session.stopping) return;
+    session.stopping = true;
     try {
-      final recorded = await _recorder.stop();
-      _isListening = false;
-      if (recorded != null && recorded.isNotEmpty) {
-        path = recorded;
-      }
-      if (path == null) {
-        _controller.add(
-          const SpeechErrorEvent(
-            VoiceError(
-              VoiceErrorCode.tooNoisy,
-              'No audio captured. Please retry.',
-            ),
-          ),
+      await _recorder.stop();
+      await session.audio?.cancel();
+      final socket = session.socket;
+      if (socket != null && socket.readyState == WebSocket.open) {
+        _flush(session, all: true);
+        // The server sends any remaining final before `session.end`.
+        socket.add(kSarvamEndMessage);
+        await session.ended.future.timeout(
+          const Duration(seconds: 3),
+          onTimeout: () {},
         );
-        return;
       }
-
-      final file = File(path);
-      if (!await file.exists()) {
-        _controller.add(
-          const SpeechErrorEvent(
-            VoiceError(
-              VoiceErrorCode.tooNoisy,
-              'No audio captured. Please retry.',
-            ),
-          ),
-        );
-        return;
-      }
-
-      final len = await file.length();
-      if (len < _minBytes) {
-        // Avoid wasting Sarvam credits on accidental short taps.
-        _controller.add(
-          const SpeechErrorEvent(
-            VoiceError(
-              VoiceErrorCode.tooNoisy,
-              'Recording was too short. Hold/speak a bit longer.',
-            ),
-          ),
-        );
-        return;
-      }
-
-      _controller.add(
-        const PartialTranscriptEvent('Transcribing with Sarvam...'),
-      );
-      final transcript = await _sendAudio(file);
-      if (transcript.trim().isEmpty) {
-        _controller.add(
-          const SpeechErrorEvent(
-            VoiceError(
-              VoiceErrorCode.tooNoisy,
-              'Could not hear clearly. Please repeat.',
-            ),
-          ),
-        );
-        return;
-      }
-      _controller.add(FinalTranscriptEvent(transcript.trim()));
-    } on SocketException {
-      _controller.add(
-        const SpeechErrorEvent(
-          VoiceError(
-            VoiceErrorCode.offline,
-            'No internet connection. Use manual entry.',
-          ),
-        ),
-      );
-    } on TimeoutException {
-      _controller.add(
-        const SpeechErrorEvent(
-          VoiceError(
-            VoiceErrorCode.offline,
-            'Sarvam took too long to respond. Please retry.',
-          ),
-        ),
-      );
-    } on VoiceError catch (e) {
-      _controller.add(SpeechErrorEvent(e));
-    } catch (e) {
-      AppLogger.warn('SarvamSTT', 'Transcription failed: $e');
-      _controller.add(
-        const SpeechErrorEvent(
-          VoiceError(
-            VoiceErrorCode.unknown,
-            'Voice transcription failed. Try manual entry.',
-          ),
-        ),
-      );
     } finally {
-      _isListening = false;
-      _stopping = false;
-      // Delete temp audio immediately so customer voice recordings never linger.
-      if (path != null) {
-        try {
-          final f = File(path);
-          if (await f.exists()) await f.delete();
-        } catch (_) {}
-      }
+      if (_session == session) _session = null;
+      unawaited(session.socket?.close());
     }
   }
 
-  Future<String> _sendAudio(File audioFile) async {
-    final request = http.MultipartRequest('POST', _endpoint)
-      ..headers['api-subscription-key'] = _apiKey
-      ..fields['model'] = 'saaras:v4'
-      ..fields['mode'] = 'translit'
-      ..fields['language_code'] = 'unknown'
-      ..files.add(
-        await http.MultipartFile.fromPath(
-          'file',
-          audioFile.path,
-          filename: 'order.wav',
-        ),
-      );
+  Future<void> _release(_Session session) async {
+    try {
+      await session.audio?.cancel();
+      await _recorder.stop();
+    } catch (_) {}
+    unawaited(session.socket?.close());
+  }
 
-    final streamed = await _client
-        .send(request)
-        .timeout(const Duration(seconds: 20));
-    final response = await http.Response.fromStream(streamed);
-
-    if (response.statusCode == 200) {
-      final json = jsonDecode(response.body) as Map<String, dynamic>;
-      return (json['transcript'] as String?) ?? '';
-    }
-    if (response.statusCode == 401 || response.statusCode == 403) {
-      throw const VoiceError(
-        VoiceErrorCode.unknown,
-        'Sarvam API key was rejected. Check Settings -> Sarvam AI.',
-      );
-    }
-    if (response.statusCode == 402) {
-      throw const VoiceError(
-        VoiceErrorCode.unknown,
-        'Sarvam credits exhausted. Add credits or use manual entry.',
-      );
-    }
-    if (response.statusCode == 429) {
-      throw const VoiceError(
-        VoiceErrorCode.unknown,
-        'Too many requests. Wait a moment and try again.',
-      );
-    }
-    throw VoiceError(
-      VoiceErrorCode.unknown,
-      'Sarvam service error (HTTP ${response.statusCode}). Try manual entry.',
-    );
+  void _emit(TranscriptEvent event) {
+    if (!_controller.isClosed) _controller.add(event);
   }
 
   @override
   void dispose() {
-    _autoStopTimer?.cancel();
-    unawaited(_recorder.dispose());
-    _client.close();
-    _controller.close();
+    final session = _session;
+    _session = null;
+    unawaited(() async {
+      if (session != null) await _release(session);
+      await _recorder.dispose();
+      await _controller.close();
+    }());
+  }
+}
+
+class _Session {
+  final List<int> buffer = [];
+  final Completer<void> ended = Completer<void>();
+  StreamSubscription<Uint8List>? audio;
+  WebSocket? socket;
+  bool stopping = false;
+
+  void complete() {
+    if (!ended.isCompleted) ended.complete();
   }
 }
