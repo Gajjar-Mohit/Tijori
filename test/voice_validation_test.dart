@@ -11,6 +11,7 @@ void main() {
   final catalog = <Product>[
     const Product(
       id: 1,
+      storeId: 1,
       name: 'Aata',
       aliases: 'atta,wheat',
       unitKey: 'weight',
@@ -22,6 +23,7 @@ void main() {
     ),
     const Product(
       id: 2,
+      storeId: 1,
       name: 'Toor dal',
       aliases: 'toor,dal',
       unitKey: 'weight',
@@ -33,6 +35,7 @@ void main() {
     ),
     const Product(
       id: 3,
+      storeId: 1,
       name: 'Jeera',
       aliases: 'cumin',
       unitKey: 'weight',
@@ -44,6 +47,7 @@ void main() {
     ),
     const Product(
       id: 4,
+      storeId: 1,
       name: 'Cheeni',
       aliases: 'sugar',
       unitKey: 'weight',
@@ -55,6 +59,7 @@ void main() {
     ),
     const Product(
       id: 5,
+      storeId: 1,
       name: 'Tel',
       aliases: 'oil',
       unitKey: 'volume',

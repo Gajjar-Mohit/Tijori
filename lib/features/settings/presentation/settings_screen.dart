@@ -46,11 +46,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               Padding(
                 padding: const EdgeInsets.all(TijoriSpacing.md),
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      l10n.chooseYourLanguage,
-                      style: TijoriText.headlineSm(ctx),
+                    Expanded(
+                      child: Text(
+                        l10n.chooseYourLanguage,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TijoriText.headlineSm(ctx),
+                      ),
                     ),
                     IconButton(
                       icon: const Icon(Icons.close_rounded),

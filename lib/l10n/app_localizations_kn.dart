@@ -679,4 +679,134 @@ class AppLocalizationsKn extends AppLocalizations {
 
   @override
   String get paymentMinus => 'Payment (−)';
+
+  @override
+  String get navProfile => 'Profile';
+
+  @override
+  String get signInTitle => 'Sign in to your shop';
+
+  @override
+  String get signInSubtitle =>
+      'Enter your mobile number. Returning owners go straight to their store.';
+
+  @override
+  String get mobileNumber => 'Mobile number';
+
+  @override
+  String get sendOtp => 'Send OTP';
+
+  @override
+  String get resendOtp => 'Resend OTP';
+
+  @override
+  String get enterOtp => 'Enter 4-digit OTP';
+
+  @override
+  String get otpSentTo => 'Demo OTP: 4821';
+
+  @override
+  String get verifyAndContinue => 'Verify & continue';
+
+  @override
+  String get privacyFooter => 'Your shop data stays private on your phone';
+
+  @override
+  String get createYourStore => 'Create your store';
+
+  @override
+  String get addOneOrMoreStores => 'Add one or more stores';
+
+  @override
+  String get storeName => 'Store name';
+
+  @override
+  String get storeType => 'Store type';
+
+  @override
+  String get areaOrCity => 'Area / City';
+
+  @override
+  String get addStarterItems => 'Add demo starter items';
+
+  @override
+  String get addStoreToList => 'Add store to my list';
+
+  @override
+  String get yourStoresTapToSelect => 'Your stores · Tap to select';
+
+  @override
+  String storeCount(int count) {
+    return '$count stores';
+  }
+
+  @override
+  String openStore(String name) {
+    return 'Open $name';
+  }
+
+  @override
+  String get storeKirana => 'Kirana';
+
+  @override
+  String get storeStationery => 'Stationery';
+
+  @override
+  String get storeGeneral => 'General';
+
+  @override
+  String get storeMedical => 'Medical';
+
+  @override
+  String get myStores => 'My stores';
+
+  @override
+  String get addStore => 'Add store';
+
+  @override
+  String get signOut => 'Sign out';
+
+  @override
+  String get appLanguage => 'App language';
+
+  @override
+  String get active => 'Active';
+
+  @override
+  String advanceCredit(String amount) {
+    return 'Advance $amount';
+  }
+
+  @override
+  String get custRameshPatel => 'Ramesh Patel';
+
+  @override
+  String get custMeenaShah => 'Meena Shah';
+
+  @override
+  String get custIqbalBhai => 'Iqbal bhai';
+
+  @override
+  String get scenFullBill => '5-item bill (₹1,111)';
+
+  @override
+  String get scenUnclearQty => 'Unclear quantity (Jeera)';
+
+  @override
+  String get scenUnknownItem => 'Unknown item / Ask price';
+
+  @override
+  String get scenAskPriceReply => 'Reply price (Sabudana ₹95)';
+
+  @override
+  String get scenAddUdhaar => 'Add udhaar (Ramesh ₹200)';
+
+  @override
+  String get scenRecordPayment => 'Payment (Meena ₹300)';
+
+  @override
+  String get scenRecordExpense => 'Expense (Chai ₹50)';
+
+  @override
+  String get scenCheckLowStock => 'Check low stock';
 }

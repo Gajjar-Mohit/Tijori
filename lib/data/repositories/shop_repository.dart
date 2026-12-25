@@ -101,14 +101,23 @@ class DailyHisaab {
   final List<Product> lowStockProducts;
 }
 
-/// Single repository owning all transactional Drift reads & writes.
+/// Single repository owning all store-scoped transactional Drift reads & writes.
 class ShopRepository {
   ShopRepository(this._db, {Uuid? uuid}) : _uuid = uuid ?? const Uuid();
 
   final AppDatabase _db;
   final Uuid _uuid;
 
-  // --- Settings ---
+  Future<int> _resolveStoreId(int? storeId) async {
+    if (storeId != null) return storeId;
+    final settings = await getSettings();
+    if (settings?.activeStoreId != null) return settings!.activeStoreId!;
+    final stores = await getStores();
+    if (stores.isNotEmpty) return stores.first.id;
+    return 1;
+  }
+
+  // --- Settings & Auth ---
 
   Stream<ShopSetting?> watchSettings() {
     return (_db.select(
@@ -126,6 +135,10 @@ class ShopRepository {
     String? shopName,
     String? languageCode,
     bool? onboardingDone,
+    bool? isAuthenticated,
+    String? ownerName,
+    String? ownerPhone,
+    int? activeStoreId,
     bool? demoMode,
     String? gstOrPhone,
   }) async {
@@ -141,6 +154,10 @@ class ShopRepository {
                   : SeedData.defaultShopName,
               languageCode: Value(languageCode ?? 'en'),
               onboardingDone: Value(onboardingDone ?? false),
+              isAuthenticated: Value(isAuthenticated ?? false),
+              ownerName: Value(ownerName),
+              ownerPhone: Value(ownerPhone),
+              activeStoreId: Value(activeStoreId),
               demoMode: Value(demoMode ?? true),
               gstOrPhone: Value(gstOrPhone),
             ),
@@ -158,6 +175,18 @@ class ShopRepository {
         onboardingDone: onboardingDone == null
             ? const Value.absent()
             : Value(onboardingDone),
+        isAuthenticated: isAuthenticated == null
+            ? const Value.absent()
+            : Value(isAuthenticated),
+        ownerName: ownerName == null
+            ? const Value.absent()
+            : Value(ownerName.trim()),
+        ownerPhone: ownerPhone == null
+            ? const Value.absent()
+            : Value(ownerPhone.trim()),
+        activeStoreId: activeStoreId == null
+            ? const Value.absent()
+            : Value(activeStoreId),
         demoMode: demoMode == null ? const Value.absent() : Value(demoMode),
         gstOrPhone: gstOrPhone == null
             ? const Value.absent()
@@ -166,26 +195,107 @@ class ShopRepository {
     );
   }
 
+  Future<void> signIn({required String phone, String? ownerName}) async {
+    await updateSettings(
+      isAuthenticated: true,
+      ownerPhone: phone.trim(),
+      ownerName: ownerName?.trim().isNotEmpty == true
+          ? ownerName!.trim()
+          : SeedData.defaultOwnerName,
+    );
+  }
+
+  Future<void> signOut() async {
+    await updateSettings(isAuthenticated: false);
+  }
+
   Future<void> resetDemoData({bool markOnboardingDone = true}) {
     return SeedData.resetAndSeed(_db, markOnboardingDone: markOnboardingDone);
   }
 
-  // --- Products & Stock ---
+  // --- Stores ---
 
-  Stream<List<Product>> watchProducts() {
+  Stream<List<Store>> watchStores() {
     return (_db.select(
-      _db.products,
-    )..orderBy([(t) => OrderingTerm.asc(t.name)])).watch();
+      _db.stores,
+    )..orderBy([(t) => OrderingTerm.asc(t.id)])).watch();
   }
 
-  Future<List<Product>> getProducts() {
+  Future<List<Store>> getStores() {
     return (_db.select(
-      _db.products,
-    )..orderBy([(t) => OrderingTerm.asc(t.name)])).get();
+      _db.stores,
+    )..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
+  }
+
+  Future<Store> createStore({
+    required String name,
+    required String category,
+    String? area,
+    bool seedStarterItems = true,
+    bool activate = true,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw const ValidationError('Store name is required', field: 'name');
+    }
+    final id = await _db
+        .into(_db.stores)
+        .insert(
+          StoresCompanion.insert(
+            name: trimmed,
+            category: Value(category),
+            area: Value(area?.trim().isEmpty == true ? null : area?.trim()),
+            isDemo: const Value(false),
+            createdAt: DateTime.now(),
+          ),
+        );
+    if (seedStarterItems) {
+      await SeedData.seedStarterProductsForStore(
+        _db,
+        storeId: id,
+        category: category,
+      );
+    }
+    if (activate) {
+      await updateSettings(
+        activeStoreId: id,
+        shopName: trimmed,
+        onboardingDone: true,
+      );
+    }
+    return (_db.select(_db.stores)..where((t) => t.id.equals(id))).getSingle();
+  }
+
+  Future<void> setActiveStore(Store store) async {
+    await updateSettings(
+      activeStoreId: store.id,
+      shopName: store.name,
+      onboardingDone: true,
+    );
+  }
+
+  // --- Products & Stock ---
+
+  Stream<List<Product>> watchProducts({int? storeId}) {
+    final query = _db.select(_db.products)
+      ..orderBy([(t) => OrderingTerm.asc(t.name)]);
+    if (storeId != null) {
+      query.where((t) => t.storeId.equals(storeId));
+    }
+    return query.watch();
+  }
+
+  Future<List<Product>> getProducts({int? storeId}) async {
+    final sid = await _resolveStoreId(storeId);
+    return (_db.select(_db.products)
+          ..where((t) => t.storeId.equals(sid))
+          ..orderBy([(t) => OrderingTerm.asc(t.name)]))
+        .get();
   }
 
   Future<Product> upsertProduct({
     int? id,
+    int? storeId,
     required String name,
     required MeasureUnit unit,
     required int sellingPricePaise,
@@ -221,10 +331,12 @@ class ShopRepository {
         _db.products,
       )..where((t) => t.id.equals(id))).getSingle();
     }
+    final sid = await _resolveStoreId(storeId);
     final newId = await _db
         .into(_db.products)
         .insert(
           ProductsCompanion.insert(
+            storeId: Value(sid),
             name: name.trim(),
             aliases: Value(aliases.trim().toLowerCase()),
             unitKey: unit.key,
@@ -245,6 +357,7 @@ class ShopRepository {
 
   /// Adds incoming stock items and updates product cost price in one transaction.
   Future<StockEntry> saveStockEntry({
+    int? storeId,
     required String idempotencyKey,
     required String supplierName,
     String? billRef,
@@ -254,6 +367,7 @@ class ShopRepository {
     if (items.isEmpty) {
       throw const ValidationError('Add at least one stock item');
     }
+    final sid = await _resolveStoreId(storeId);
     return _db.transaction(() async {
       final existing =
           await (_db.select(_db.stockEntries)
@@ -275,6 +389,7 @@ class ShopRepository {
           .into(_db.stockEntries)
           .insert(
             StockEntriesCompanion.insert(
+              storeId: Value(sid),
               idempotencyKey: idempotencyKey,
               supplierName: supplierName.trim().isEmpty
                   ? 'Supplier'
@@ -324,6 +439,7 @@ class ShopRepository {
   // --- Billing (Single Atomic Transaction + Idempotency + Reversals) ---
 
   Future<SavedBillResult> saveBill({
+    int? storeId,
     required String idempotencyKey,
     required List<BillItemInput> items,
     required String paymentMode,
@@ -341,6 +457,7 @@ class ShopRepository {
     if (paymentMode == 'udhaar' && customerId == null) {
       throw const ValidationError('Select a customer for Udhaar');
     }
+    final sid = await _resolveStoreId(storeId);
 
     return _db.transaction(() async {
       final existing =
@@ -378,7 +495,10 @@ class ShopRepository {
           : 0;
 
       final billCount = await _db
-          .customSelect('SELECT COUNT(*) AS cnt FROM bills')
+          .customSelect(
+            'SELECT COUNT(*) AS cnt FROM bills WHERE store_id = ?',
+            variables: [Variable.withInt(sid)],
+          )
           .getSingle();
       final nextNumber = (billCount.read<int>('cnt')) + 1;
       final billNumber = 'T-${nextNumber.toString().padLeft(3, '0')}';
@@ -387,6 +507,7 @@ class ShopRepository {
           .into(_db.bills)
           .insert(
             BillsCompanion.insert(
+              storeId: Value(sid),
               idempotencyKey: idempotencyKey,
               billNumber: billNumber,
               status: const Value('completed'),
@@ -449,6 +570,7 @@ class ShopRepository {
             .into(_db.khataEntries)
             .insert(
               KhataEntriesCompanion.insert(
+                storeId: Value(sid),
                 idempotencyKey: 'bill-udhaar-$idempotencyKey',
                 customerId: customerId,
                 billId: Value(billId),
@@ -476,7 +598,6 @@ class ShopRepository {
   }
 
   /// Creates a reversal bill instead of silently deleting the original.
-  /// Restores stock and reverses udhaar in one transaction.
   Future<SavedBillResult> reverseBill(int originalBillId, {String? reason}) {
     return _db.transaction(() async {
       final original = await (_db.select(
@@ -512,6 +633,7 @@ class ShopRepository {
           .into(_db.bills)
           .insert(
             BillsCompanion.insert(
+              storeId: Value(original.storeId),
               idempotencyKey: revKey,
               billNumber: 'R-${original.billNumber}',
               status: const Value('reversal'),
@@ -575,6 +697,7 @@ class ShopRepository {
             .into(_db.khataEntries)
             .insert(
               KhataEntriesCompanion.insert(
+                storeId: Value(original.storeId),
                 idempotencyKey: 'khata-$revKey',
                 customerId: customer.id,
                 billId: Value(revId),
@@ -601,11 +724,14 @@ class ShopRepository {
     });
   }
 
-  Stream<List<Bill>> watchRecentBills({int limit = 30}) {
-    return (_db.select(_db.bills)
-          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
-          ..limit(limit))
-        .watch();
+  Stream<List<Bill>> watchRecentBills({int? storeId, int limit = 30}) {
+    final query = _db.select(_db.bills)
+      ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
+      ..limit(limit);
+    if (storeId != null) {
+      query.where((t) => t.storeId.equals(storeId));
+    }
+    return query.watch();
   }
 
   Future<SavedBillResult?> getBillWithItems(int billId) async {
@@ -619,11 +745,16 @@ class ShopRepository {
     return SavedBillResult(bill: bill, items: items, wasDuplicate: false);
   }
 
-  /// Watches bills with their line items, marking which originals were reversed.
-  Stream<List<BillWithItems>> watchBillsWithItems({int limit = 50}) {
+  Stream<List<BillWithItems>> watchBillsWithItems({
+    int? storeId,
+    int limit = 50,
+  }) {
     final query = _db.select(_db.bills)
       ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
       ..limit(limit);
+    if (storeId != null) {
+      query.where((t) => t.storeId.equals(storeId));
+    }
     return query.watch().asyncMap((bills) async {
       final results = <BillWithItems>[];
       for (final b in bills) {
@@ -636,15 +767,17 @@ class ShopRepository {
     });
   }
 
-  /// Returns the set of bill IDs that already have a reversal bill.
-  Stream<Set<int>> watchReversedBillIds() {
-    return (_db.select(_db.bills)..where((t) => t.reversesBillId.isNotNull()))
-        .watch()
-        .map((rows) => rows.map((r) => r.reversesBillId!).toSet());
+  Stream<Set<int>> watchReversedBillIds({int? storeId}) {
+    final query = _db.select(_db.bills)
+      ..where((t) => t.reversesBillId.isNotNull());
+    if (storeId != null) {
+      query.where((t) => t.storeId.equals(storeId));
+    }
+    return query.watch().map(
+      (rows) => rows.map((r) => r.reversesBillId!).toSet(),
+    );
   }
 
-  /// Atomically replaces a bill by creating a reversal of the original and
-  /// inserting the updated bill (preserves audit trail; never silently deletes).
   Future<SavedBillResult> replaceBill({
     required int originalBillId,
     required List<BillItemInput> items,
@@ -671,7 +804,6 @@ class ShopRepository {
         throw const ValidationError('Cannot edit a reversal entry');
       }
 
-      // 1. Reverse original if not already reversed (restores stock + udhaar).
       final existingRev =
           await (_db.select(_db.bills)
                 ..where((t) => t.reversesBillId.equals(originalBillId)))
@@ -685,6 +817,7 @@ class ShopRepository {
             .into(_db.bills)
             .insert(
               BillsCompanion.insert(
+                storeId: Value(original.storeId),
                 idempotencyKey: revKey,
                 billNumber: 'R-${original.billNumber}',
                 status: const Value('reversal'),
@@ -746,6 +879,7 @@ class ShopRepository {
               .into(_db.khataEntries)
               .insert(
                 KhataEntriesCompanion.insert(
+                  storeId: Value(original.storeId),
                   idempotencyKey: 'khata-$revKey',
                   customerId: cust.id,
                   billId: Value(revId),
@@ -759,7 +893,6 @@ class ShopRepository {
         }
       }
 
-      // 2. Insert replacement bill with updated lines & payment mode.
       final newKey = _uuid.v4();
       var totalPaise = 0;
       for (final item in items) {
@@ -775,6 +908,7 @@ class ShopRepository {
           .into(_db.bills)
           .insert(
             BillsCompanion.insert(
+              storeId: Value(original.storeId),
               idempotencyKey: newKey,
               billNumber: '${original.billNumber}-E',
               status: const Value('completed'),
@@ -835,6 +969,7 @@ class ShopRepository {
             .into(_db.khataEntries)
             .insert(
               KhataEntriesCompanion.insert(
+                storeId: Value(original.storeId),
                 idempotencyKey: 'bill-udhaar-$newKey',
                 customerId: customerId,
                 billId: Value(newBillId),
@@ -861,41 +996,73 @@ class ShopRepository {
     });
   }
 
+  // --- Khata / Customers ---
+
+  Stream<List<Customer>> watchCustomers({int? storeId}) {
+    final query = _db.select(_db.customers)
+      ..orderBy([
+        (t) => OrderingTerm.desc(t.balanceDuePaise),
+        (t) => OrderingTerm.asc(t.name),
+      ]);
+    if (storeId != null) {
+      query.where((t) => t.storeId.equals(storeId));
+    }
+    return query.watch();
+  }
+
+  Future<List<Customer>> getCustomers({int? storeId}) async {
+    final sid = await _resolveStoreId(storeId);
+    return (_db.select(_db.customers)
+          ..where((t) => t.storeId.equals(sid))
+          ..orderBy([(t) => OrderingTerm.asc(t.name)]))
+        .get();
+  }
+
   Stream<Customer?> watchCustomer(int customerId) {
     return (_db.select(
       _db.customers,
     )..where((t) => t.id.equals(customerId))).watchSingleOrNull();
   }
 
-  // --- Khata / Customers ---
-
-  Stream<List<Customer>> watchCustomers() {
-    return (_db.select(_db.customers)..orderBy([
-          (t) => OrderingTerm.desc(t.balanceDuePaise),
-          (t) => OrderingTerm.asc(t.name),
-        ]))
-        .watch();
+  /// Fuzzy-matches existing customers in the active store before creating one,
+  /// preventing duplicates like "Ramesh" alongside "Ramesh Patel".
+  Future<Customer> findOrCreateCustomer({
+    int? storeId,
+    required String name,
+    String? phone,
+  }) async {
+    final sid = await _resolveStoreId(storeId);
+    final existingList = await getCustomers(storeId: sid);
+    final matches = matchByName<Customer>(
+      query: name,
+      items: existingList,
+      termsOf: (c) => [c.name],
+    );
+    if (matches.isNotEmpty) return matches.first;
+    return createCustomer(storeId: sid, name: name, phone: phone);
   }
 
-  Future<List<Customer>> getCustomers() {
-    return (_db.select(
-      _db.customers,
-    )..orderBy([(t) => OrderingTerm.asc(t.name)])).get();
-  }
-
-  Future<Customer> createCustomer({required String name, String? phone}) async {
+  Future<Customer> createCustomer({
+    int? storeId,
+    required String name,
+    String? phone,
+  }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
       throw const ValidationError('Customer name is required', field: 'name');
     }
-    final existing = await (_db.select(
-      _db.customers,
-    )..where((t) => t.name.equals(trimmed))).getSingleOrNull();
+    final sid = await _resolveStoreId(storeId);
+    final existing =
+        await (_db.select(_db.customers)
+              ..where((t) => t.storeId.equals(sid))
+              ..where((t) => t.name.equals(trimmed)))
+            .getSingleOrNull();
     if (existing != null) return existing;
     final id = await _db
         .into(_db.customers)
         .insert(
           CustomersCompanion.insert(
+            storeId: Value(sid),
             name: trimmed,
             phone: Value(phone?.trim().isEmpty == true ? null : phone?.trim()),
             isDemo: const Value(false),
@@ -908,7 +1075,7 @@ class ShopRepository {
 
   Future<void> recordKhataEntry({
     required int customerId,
-    required String entryType, // 'udhaar' or 'payment'
+    required String entryType,
     required int amountPaise,
     String? note,
     String? idempotencyKey,
@@ -938,6 +1105,7 @@ class ShopRepository {
           .into(_db.khataEntries)
           .insert(
             KhataEntriesCompanion.insert(
+              storeId: Value(customer.storeId),
               idempotencyKey: key,
               customerId: customerId,
               entryType: entryType,
@@ -959,13 +1127,17 @@ class ShopRepository {
 
   // --- Expenses ---
 
-  Stream<List<Expense>> watchExpenses() {
-    return (_db.select(
-      _db.expenses,
-    )..orderBy([(t) => OrderingTerm.desc(t.createdAt)])).watch();
+  Stream<List<Expense>> watchExpenses({int? storeId}) {
+    final query = _db.select(_db.expenses)
+      ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]);
+    if (storeId != null) {
+      query.where((t) => t.storeId.equals(storeId));
+    }
+    return query.watch();
   }
 
   Future<Expense> addExpense({
+    int? storeId,
     required String title,
     required int amountPaise,
     String category = 'Shop',
@@ -979,10 +1151,12 @@ class ShopRepository {
         field: 'amount',
       );
     }
+    final sid = await _resolveStoreId(storeId);
     final id = await _db
         .into(_db.expenses)
         .insert(
           ExpensesCompanion.insert(
+            storeId: Value(sid),
             title: title.trim(),
             category: Value(category),
             amountPaise: amountPaise,
@@ -997,22 +1171,25 @@ class ShopRepository {
 
   // --- Hisaab ---
 
-  Future<DailyHisaab> getDailyHisaab({DateTime? day}) async {
+  Future<DailyHisaab> getDailyHisaab({int? storeId, DateTime? day}) async {
+    final sid = await _resolveStoreId(storeId);
     final target = day ?? DateTime.now();
     final start = DateTime(target.year, target.month, target.day);
     final end = start.add(const Duration(days: 1));
 
     final bills =
         await (_db.select(_db.bills)
+              ..where((t) => t.storeId.equals(sid))
               ..where((t) => t.createdAt.isBiggerOrEqualValue(start))
               ..where((t) => t.createdAt.isSmallerThanValue(end)))
             .get();
     final expenses =
         await (_db.select(_db.expenses)
+              ..where((t) => t.storeId.equals(sid))
               ..where((t) => t.createdAt.isBiggerOrEqualValue(start))
               ..where((t) => t.createdAt.isSmallerThanValue(end)))
             .get();
-    final products = await getProducts();
+    final products = await getProducts(storeId: sid);
 
     var totalSales = 0;
     var cash = 0;

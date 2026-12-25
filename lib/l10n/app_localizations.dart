@@ -1370,6 +1370,252 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Payment (−)'**
   String get paymentMinus;
+
+  /// No description provided for @navProfile.
+  ///
+  /// In en, this message translates to:
+  /// **'Profile'**
+  String get navProfile;
+
+  /// No description provided for @signInTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to your shop'**
+  String get signInTitle;
+
+  /// No description provided for @signInSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your mobile number. Returning owners go straight to their store.'**
+  String get signInSubtitle;
+
+  /// No description provided for @mobileNumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Mobile number'**
+  String get mobileNumber;
+
+  /// No description provided for @sendOtp.
+  ///
+  /// In en, this message translates to:
+  /// **'Send OTP'**
+  String get sendOtp;
+
+  /// No description provided for @resendOtp.
+  ///
+  /// In en, this message translates to:
+  /// **'Resend OTP'**
+  String get resendOtp;
+
+  /// No description provided for @enterOtp.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter 4-digit OTP'**
+  String get enterOtp;
+
+  /// No description provided for @otpSentTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Demo OTP: 4821'**
+  String get otpSentTo;
+
+  /// No description provided for @verifyAndContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify & continue'**
+  String get verifyAndContinue;
+
+  /// No description provided for @privacyFooter.
+  ///
+  /// In en, this message translates to:
+  /// **'Your shop data stays private on your phone'**
+  String get privacyFooter;
+
+  /// No description provided for @createYourStore.
+  ///
+  /// In en, this message translates to:
+  /// **'Create your store'**
+  String get createYourStore;
+
+  /// No description provided for @addOneOrMoreStores.
+  ///
+  /// In en, this message translates to:
+  /// **'Add one or more stores'**
+  String get addOneOrMoreStores;
+
+  /// No description provided for @storeName.
+  ///
+  /// In en, this message translates to:
+  /// **'Store name'**
+  String get storeName;
+
+  /// No description provided for @storeType.
+  ///
+  /// In en, this message translates to:
+  /// **'Store type'**
+  String get storeType;
+
+  /// No description provided for @areaOrCity.
+  ///
+  /// In en, this message translates to:
+  /// **'Area / City'**
+  String get areaOrCity;
+
+  /// No description provided for @addStarterItems.
+  ///
+  /// In en, this message translates to:
+  /// **'Add demo starter items'**
+  String get addStarterItems;
+
+  /// No description provided for @addStoreToList.
+  ///
+  /// In en, this message translates to:
+  /// **'Add store to my list'**
+  String get addStoreToList;
+
+  /// No description provided for @yourStoresTapToSelect.
+  ///
+  /// In en, this message translates to:
+  /// **'Your stores · Tap to select'**
+  String get yourStoresTapToSelect;
+
+  /// No description provided for @storeCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} stores'**
+  String storeCount(int count);
+
+  /// No description provided for @openStore.
+  ///
+  /// In en, this message translates to:
+  /// **'Open {name}'**
+  String openStore(String name);
+
+  /// No description provided for @storeKirana.
+  ///
+  /// In en, this message translates to:
+  /// **'Kirana'**
+  String get storeKirana;
+
+  /// No description provided for @storeStationery.
+  ///
+  /// In en, this message translates to:
+  /// **'Stationery'**
+  String get storeStationery;
+
+  /// No description provided for @storeGeneral.
+  ///
+  /// In en, this message translates to:
+  /// **'General'**
+  String get storeGeneral;
+
+  /// No description provided for @storeMedical.
+  ///
+  /// In en, this message translates to:
+  /// **'Medical'**
+  String get storeMedical;
+
+  /// No description provided for @myStores.
+  ///
+  /// In en, this message translates to:
+  /// **'My stores'**
+  String get myStores;
+
+  /// No description provided for @addStore.
+  ///
+  /// In en, this message translates to:
+  /// **'Add store'**
+  String get addStore;
+
+  /// No description provided for @signOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign out'**
+  String get signOut;
+
+  /// No description provided for @appLanguage.
+  ///
+  /// In en, this message translates to:
+  /// **'App language'**
+  String get appLanguage;
+
+  /// No description provided for @active.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get active;
+
+  /// No description provided for @advanceCredit.
+  ///
+  /// In en, this message translates to:
+  /// **'Advance {amount}'**
+  String advanceCredit(String amount);
+
+  /// No description provided for @custRameshPatel.
+  ///
+  /// In en, this message translates to:
+  /// **'Ramesh Patel'**
+  String get custRameshPatel;
+
+  /// No description provided for @custMeenaShah.
+  ///
+  /// In en, this message translates to:
+  /// **'Meena Shah'**
+  String get custMeenaShah;
+
+  /// No description provided for @custIqbalBhai.
+  ///
+  /// In en, this message translates to:
+  /// **'Iqbal bhai'**
+  String get custIqbalBhai;
+
+  /// No description provided for @scenFullBill.
+  ///
+  /// In en, this message translates to:
+  /// **'5-item bill (₹1,111)'**
+  String get scenFullBill;
+
+  /// No description provided for @scenUnclearQty.
+  ///
+  /// In en, this message translates to:
+  /// **'Unclear quantity (Jeera)'**
+  String get scenUnclearQty;
+
+  /// No description provided for @scenUnknownItem.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown item / Ask price'**
+  String get scenUnknownItem;
+
+  /// No description provided for @scenAskPriceReply.
+  ///
+  /// In en, this message translates to:
+  /// **'Reply price (Sabudana ₹95)'**
+  String get scenAskPriceReply;
+
+  /// No description provided for @scenAddUdhaar.
+  ///
+  /// In en, this message translates to:
+  /// **'Add udhaar (Ramesh ₹200)'**
+  String get scenAddUdhaar;
+
+  /// No description provided for @scenRecordPayment.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment (Meena ₹300)'**
+  String get scenRecordPayment;
+
+  /// No description provided for @scenRecordExpense.
+  ///
+  /// In en, this message translates to:
+  /// **'Expense (Chai ₹50)'**
+  String get scenRecordExpense;
+
+  /// No description provided for @scenCheckLowStock.
+  ///
+  /// In en, this message translates to:
+  /// **'Check low stock'**
+  String get scenCheckLowStock;
 }
 
 class _AppLocalizationsDelegate

@@ -41,7 +41,7 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
               : _shopCtrl.text.trim(),
           onboardingDone: true,
         );
-    if (mounted) context.go('/counter');
+    if (mounted) context.go('/auth');
   }
 
   @override

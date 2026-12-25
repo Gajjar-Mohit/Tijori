@@ -11,7 +11,10 @@ import '../features/expenses/presentation/expenses_screen.dart';
 import '../features/hisaab/presentation/hisaab_screen.dart';
 import '../features/khata/presentation/customer_ledger_screen.dart';
 import '../features/khata/presentation/khata_screen.dart';
+import '../features/onboarding/presentation/auth_screen.dart';
 import '../features/onboarding/presentation/first_run_screen.dart';
+import '../features/onboarding/presentation/store_setup_screen.dart';
+import '../features/profile/presentation/profile_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
 import '../features/stock/presentation/new_stock_screen.dart';
 import '../features/stock/presentation/order_list_screen.dart';
@@ -21,16 +24,29 @@ import 'app_providers.dart';
 import 'scaffold_shell.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
-  // Read once so changing language/shopName in Settings never resets navigation.
-  final onboardingDone =
-      ref.read(settingsStreamProvider).value?.onboardingDone ?? true;
+  // Read once so changing language/store/settings never resets navigation.
+  final settings = ref.read(settingsStreamProvider).value;
+  final onboardingDone = settings?.onboardingDone ?? true;
+  final isAuthenticated = settings?.isAuthenticated ?? true;
+  final hasActiveStore = settings == null || settings.activeStoreId != null;
+
+  final initialLocation = !onboardingDone
+      ? '/first-run'
+      : (!isAuthenticated
+            ? '/auth'
+            : (!hasActiveStore ? '/store-setup' : '/counter'));
 
   return GoRouter(
-    initialLocation: onboardingDone ? '/counter' : '/first-run',
+    initialLocation: initialLocation,
     routes: [
       GoRoute(
         path: '/first-run',
         builder: (context, state) => const FirstRunScreen(),
+      ),
+      GoRoute(path: '/auth', builder: (context, state) => const AuthScreen()),
+      GoRoute(
+        path: '/store-setup',
+        builder: (context, state) => const StoreSetupScreen(),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) {
@@ -66,6 +82,14 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: '/hisaab',
                 builder: (context, state) => const HisaabScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/profile',
+                builder: (context, state) => const ProfileScreen(),
               ),
             ],
           ),

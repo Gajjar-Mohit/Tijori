@@ -3,13 +3,18 @@ import 'package:drift_flutter/drift_flutter.dart';
 
 part 'app_database.g.dart';
 
-/// App-level settings (single row with id = 1).
+/// App-level settings & session state (single row with id = 1).
 class ShopSettings extends Table {
   IntColumn get id => integer()();
   TextColumn get shopName => text()();
   TextColumn get languageCode => text().withDefault(const Constant('en'))();
   BoolColumn get onboardingDone =>
       boolean().withDefault(const Constant(false))();
+  BoolColumn get isAuthenticated =>
+      boolean().withDefault(const Constant(false))();
+  TextColumn get ownerName => text().nullable()();
+  TextColumn get ownerPhone => text().nullable()();
+  IntColumn get activeStoreId => integer().nullable()();
   BoolColumn get demoMode => boolean().withDefault(const Constant(true))();
   TextColumn get gstOrPhone => text().nullable()();
 
@@ -17,10 +22,23 @@ class ShopSettings extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
-/// Product catalog with integer paise prices and integer base-unit stock.
+/// Multi-store table. All shop data is scoped to one [Stores.id].
+class Stores extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text()();
+
+  /// `kirana`, `stationery`, `general`, or `medical`.
+  TextColumn get category => text().withDefault(const Constant('kirana'))();
+  TextColumn get area => text().nullable()();
+  BoolColumn get isDemo => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get createdAt => dateTime()();
+}
+
+/// Product catalog scoped per store with integer paise & integer base units.
 class Products extends Table {
   IntColumn get id => integer().autoIncrement()();
-  TextColumn get name => text().unique()();
+  IntColumn get storeId => integer().withDefault(const Constant(1))();
+  TextColumn get name => text()();
 
   /// Comma-separated lowercase aliases (Hindi/Gujarati/English/transliterations).
   TextColumn get aliases => text().withDefault(const Constant(''))();
@@ -41,25 +59,34 @@ class Products extends Table {
   IntColumn get lowStockThresholdBaseQty =>
       integer().withDefault(const Constant(5000))();
   BoolColumn get isDemo => boolean().withDefault(const Constant(false))();
+
+  @override
+  List<Set<Column<Object>>> get uniqueKeys => [
+    {storeId, name},
+  ];
 }
 
-/// Credit (khata) customers.
+/// Credit (khata) customers scoped per store.
 class Customers extends Table {
   IntColumn get id => integer().autoIncrement()();
-  TextColumn get name => text().unique()();
+  IntColumn get storeId => integer().withDefault(const Constant(1))();
+  TextColumn get name => text()();
   TextColumn get phone => text().nullable()();
 
   /// Running balance due by customer in paise (>0 means customer owes shop).
   IntColumn get balanceDuePaise => integer().withDefault(const Constant(0))();
   BoolColumn get isDemo => boolean().withDefault(const Constant(false))();
+
+  @override
+  List<Set<Column<Object>>> get uniqueKeys => [
+    {storeId, name},
+  ];
 }
 
-/// Sales bills and reversals.
-///
-/// Never silently deleted: corrections create a reversal bill referencing
-/// [reversesBillId]. [idempotencyKey] prevents duplicate saves on retry/double tap.
+/// Sales bills and reversals scoped per store.
 class Bills extends Table {
   IntColumn get id => integer().autoIncrement()();
+  IntColumn get storeId => integer().withDefault(const Constant(1))();
   TextColumn get idempotencyKey => text().unique()();
   TextColumn get billNumber => text()();
 
@@ -101,9 +128,10 @@ class BillItems extends Table {
   IntColumn get lineTotalPaise => integer()();
 }
 
-/// Audit ledger of incoming stock (e.g. supplier bills) and reversals.
+/// Audit ledger of incoming stock scoped per store.
 class StockEntries extends Table {
   IntColumn get id => integer().autoIncrement()();
+  IntColumn get storeId => integer().withDefault(const Constant(1))();
   TextColumn get idempotencyKey => text().unique()();
   TextColumn get supplierName => text()();
   TextColumn get billRef => text().nullable()();
@@ -124,9 +152,10 @@ class StockEntryItems extends Table {
   IntColumn get lineTotalPaise => integer()();
 }
 
-/// Shop expenses (chai, transport, electricity, wages, etc.).
+/// Shop expenses scoped per store.
 class Expenses extends Table {
   IntColumn get id => integer().autoIncrement()();
+  IntColumn get storeId => integer().withDefault(const Constant(1))();
   TextColumn get title => text()();
   TextColumn get category => text().withDefault(const Constant('Shop'))();
   IntColumn get amountPaise => integer()();
@@ -134,9 +163,10 @@ class Expenses extends Table {
   DateTimeColumn get createdAt => dateTime()();
 }
 
-/// Append-only ledger of customer udhaar additions and payments.
+/// Append-only ledger of customer udhaar additions and payments scoped per store.
 class KhataEntries extends Table {
   IntColumn get id => integer().autoIncrement()();
+  IntColumn get storeId => integer().withDefault(const Constant(1))();
   TextColumn get idempotencyKey => text().unique()();
   IntColumn get customerId => integer().references(Customers, #id)();
   IntColumn get billId => integer().nullable().references(Bills, #id)();
@@ -154,6 +184,7 @@ class KhataEntries extends Table {
 @DriftDatabase(
   tables: [
     ShopSettings,
+    Stores,
     Products,
     Customers,
     Bills,
@@ -169,12 +200,21 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'tijori_db'));
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
       await m.createAll();
+    },
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        // Recreate cleanly for local demo v1 -> v2 multi-store upgrade.
+        for (final table in allTables.toList().reversed) {
+          await m.deleteTable(table.actualTableName);
+        }
+        await m.createAll();
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');

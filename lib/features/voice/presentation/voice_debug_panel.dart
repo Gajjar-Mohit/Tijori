@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
+import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/voice/fake_voice_services.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/demo_badge.dart';
@@ -91,7 +92,11 @@ class _VoiceDebugPanelState extends ConsumerState<VoiceDebugPanel> {
                 for (final scenario in kFakeVoiceScenarios)
                   ActionChip(
                     label: Text(
-                      scenario.label,
+                      CatalogLocalizer.scenarioLabel(
+                        l10n,
+                        scenario.id,
+                        scenario.label,
+                      ),
                       style: TijoriText.labelSm(context)
                           .copyWith(color: TijoriColors.primary),
                     ),

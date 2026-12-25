@@ -363,5 +363,67 @@
   "seeAllBills": "See all bills",
   "reversed": "Reversed",
   "addCreditPlus": "Add credit (+)",
-  "paymentMinus": "Payment (−)"
+  "paymentMinus": "Payment (−)",
+  "navProfile": "Profile",
+  "signInTitle": "Sign in to your shop",
+  "signInSubtitle": "Enter your mobile number. Returning owners go straight to their store.",
+  "mobileNumber": "Mobile number",
+  "sendOtp": "Send OTP",
+  "resendOtp": "Resend OTP",
+  "enterOtp": "Enter 4-digit OTP",
+  "otpSentTo": "Demo OTP: 4821",
+  "verifyAndContinue": "Verify & continue",
+  "privacyFooter": "Your shop data stays private on your phone",
+  "createYourStore": "Create your store",
+  "addOneOrMoreStores": "Add one or more stores",
+  "storeName": "Store name",
+  "storeType": "Store type",
+  "areaOrCity": "Area / City",
+  "addStarterItems": "Add demo starter items",
+  "addStoreToList": "Add store to my list",
+  "yourStoresTapToSelect": "Your stores · Tap to select",
+  "storeCount": "{count} stores",
+  "@storeCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "openStore": "Open {name}",
+  "@openStore": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "storeKirana": "Kirana",
+  "storeStationery": "Stationery",
+  "storeGeneral": "General",
+  "storeMedical": "Medical",
+  "myStores": "My stores",
+  "addStore": "Add store",
+  "signOut": "Sign out",
+  "appLanguage": "App language",
+  "active": "Active",
+  "advanceCredit": "Advance {amount}",
+  "@advanceCredit": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "custRameshPatel": "Ramesh Patel",
+  "custMeenaShah": "Meena Shah",
+  "custIqbalBhai": "Iqbal bhai",
+  "scenFullBill": "5-item bill (₹1,111)",
+  "scenUnclearQty": "Unclear quantity (Jeera)",
+  "scenUnknownItem": "Unknown item / Ask price",
+  "scenAskPriceReply": "Reply price (Sabudana ₹95)",
+  "scenAddUdhaar": "Add udhaar (Ramesh ₹200)",
+  "scenRecordPayment": "Payment (Meena ₹300)",
+  "scenRecordExpense": "Expense (Chai ₹50)",
+  "scenCheckLowStock": "Check low stock"
 }

@@ -97,7 +97,9 @@ class KhataScreen extends ConsumerWidget {
         ref.watch(settingsStreamProvider).value?.shopName ??
         'Shree Ganesh Kirana';
     final shopName = CatalogLocalizer.shopName(l10n, rawShopName);
-    final totalDue = customers.fold(0, (sum, c) => sum + c.balanceDuePaise);
+    final totalDue = customers
+        .where((c) => c.balanceDuePaise > 0)
+        .fold(0, (sum, c) => sum + c.balanceDuePaise);
 
     return Scaffold(
       appBar: AppBar(
@@ -187,7 +189,10 @@ class KhataScreen extends ConsumerWidget {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      customers[i].name,
+                                      CatalogLocalizer.customerName(
+                                        l10n,
+                                        customers[i].name,
+                                      ),
                                       style: TijoriText.titleMd(context),
                                     ),
                                     const SizedBox(height: TijoriSpacing.xs),
@@ -196,6 +201,13 @@ class KhataScreen extends ConsumerWidget {
                                           ? l10n.dueAmount(
                                               formatInr(
                                                 customers[i].balanceDuePaise,
+                                              ),
+                                            )
+                                          : customers[i].balanceDuePaise < 0
+                                          ? l10n.advanceCredit(
+                                              formatInr(
+                                                customers[i].balanceDuePaise
+                                                    .abs(),
                                               ),
                                             )
                                           : l10n.settled,

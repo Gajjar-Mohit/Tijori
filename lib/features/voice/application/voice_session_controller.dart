@@ -241,7 +241,7 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
           lastCommand: command,
         );
       case AddUdhaarCommand(:final customerName, :final amountPaise):
-        final customer = await repo.createCustomer(name: customerName);
+        final customer = await repo.findOrCreateCustomer(name: customerName);
         await repo.recordKhataEntry(
           customerId: customer.id,
           entryType: 'udhaar',
@@ -257,7 +257,7 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
           lastCommand: command,
         );
       case RecordPaymentCommand(:final customerName, :final amountPaise):
-        final customer = await repo.createCustomer(name: customerName);
+        final customer = await repo.findOrCreateCustomer(name: customerName);
         await repo.recordKhataEntry(
           customerId: customer.id,
           entryType: 'payment',

@@ -682,4 +682,135 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get paymentMinus => 'जमा (−)';
+
+  @override
+  String get navProfile => 'प्रोफ़ाइल';
+
+  @override
+  String get signInTitle => 'अपनी दुकान में साइन इन करें';
+
+  @override
+  String get signInSubtitle =>
+      'अपना मोबाइल नंबर डालें। पहले से जुड़े दुकानदार सीधे स्टोर पर जाते हैं।';
+
+  @override
+  String get mobileNumber => 'मोबाइल नंबर';
+
+  @override
+  String get sendOtp => 'OTP भेजें';
+
+  @override
+  String get resendOtp => 'OTP फिर से भेजें';
+
+  @override
+  String get enterOtp => '4-अंकों का OTP डालें';
+
+  @override
+  String get otpSentTo => 'डेमो OTP: 4821';
+
+  @override
+  String get verifyAndContinue => 'सत्यापित करें और आगे बढ़ें';
+
+  @override
+  String get privacyFooter =>
+      'आपकी दुकान का डेटा आपके फ़ोन पर सुरक्षित रहता है';
+
+  @override
+  String get createYourStore => 'अपना स्टोर बनाएँ';
+
+  @override
+  String get addOneOrMoreStores => 'एक या अधिक स्टोर जोड़ें';
+
+  @override
+  String get storeName => 'स्टोर का नाम';
+
+  @override
+  String get storeType => 'स्टोर का प्रकार';
+
+  @override
+  String get areaOrCity => 'इलाका / शहर';
+
+  @override
+  String get addStarterItems => 'डेमो शुरुआती आइटम जोड़ें';
+
+  @override
+  String get addStoreToList => 'स्टोर लिस्ट में जोड़ें';
+
+  @override
+  String get yourStoresTapToSelect => 'आपके स्टोर · चुनने के लिए टैप करें';
+
+  @override
+  String storeCount(int count) {
+    return '$count स्टोर';
+  }
+
+  @override
+  String openStore(String name) {
+    return '$name खोलें';
+  }
+
+  @override
+  String get storeKirana => 'किराना';
+
+  @override
+  String get storeStationery => 'स्टेशनरी';
+
+  @override
+  String get storeGeneral => 'जनरल';
+
+  @override
+  String get storeMedical => 'मेडिकल';
+
+  @override
+  String get myStores => 'मेरे स्टोर';
+
+  @override
+  String get addStore => 'स्टोर जोड़ें';
+
+  @override
+  String get signOut => 'साइन आउट';
+
+  @override
+  String get appLanguage => 'ऐप की भाषा';
+
+  @override
+  String get active => 'सक्रिय';
+
+  @override
+  String advanceCredit(String amount) {
+    return 'एडवांस $amount';
+  }
+
+  @override
+  String get custRameshPatel => 'रमेश पटेल';
+
+  @override
+  String get custMeenaShah => 'मीना शाह';
+
+  @override
+  String get custIqbalBhai => 'इक़बाल भाई';
+
+  @override
+  String get scenFullBill => '5-आइटम बिल (₹1,111)';
+
+  @override
+  String get scenUnclearQty => 'मात्रा पूछें (जीरा)';
+
+  @override
+  String get scenUnknownItem => 'अज्ञात आइटम / भाव पूछें';
+
+  @override
+  String get scenAskPriceReply => 'भाव बताएँ (साबूदाना ₹95)';
+
+  @override
+  String get scenAddUdhaar => 'उधार जोड़ें (रमेश ₹200)';
+
+  @override
+  String get scenRecordPayment => 'जमा लिखें (मीना ₹300)';
+
+  @override
+  String get scenRecordExpense => 'खर्च (चाय ₹50)';
+
+  @override
+  String get scenCheckLowStock => 'कम स्टॉक देखें';
 }

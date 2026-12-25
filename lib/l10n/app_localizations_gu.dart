@@ -681,4 +681,134 @@ class AppLocalizationsGu extends AppLocalizations {
 
   @override
   String get paymentMinus => 'જમા (−)';
+
+  @override
+  String get navProfile => 'પ્રોફાઇલ';
+
+  @override
+  String get signInTitle => 'તમારી દુકાનમાં સાઇન ઇન કરો';
+
+  @override
+  String get signInSubtitle =>
+      'તમારો મોબાઇલ નંબર લખો. જૂના માલિકો સીધા પોતાના સ્ટોર પર જશે.';
+
+  @override
+  String get mobileNumber => 'મોબાઇલ નંબર';
+
+  @override
+  String get sendOtp => 'OTP મોકલો';
+
+  @override
+  String get resendOtp => 'OTP ફરી મોકલો';
+
+  @override
+  String get enterOtp => '4-અંકનો OTP લખો';
+
+  @override
+  String get otpSentTo => 'ડેમો OTP: 4821';
+
+  @override
+  String get verifyAndContinue => 'ચકાસો અને આગળ વધો';
+
+  @override
+  String get privacyFooter => 'તમારી દુકાનનો ડેટા તમારા ફોનમાં સુરક્ષિત રહે છે';
+
+  @override
+  String get createYourStore => 'તમારો સ્ટોર બનાવો';
+
+  @override
+  String get addOneOrMoreStores => 'એક અથવા વધુ સ્ટોર ઉમેરો';
+
+  @override
+  String get storeName => 'સ્ટોરનું નામ';
+
+  @override
+  String get storeType => 'સ્ટોરનો પ્રકાર';
+
+  @override
+  String get areaOrCity => 'વિસ્તાર / શહેર';
+
+  @override
+  String get addStarterItems => 'ડેમો શરૂઆતની વસ્તુ ઉમેરો';
+
+  @override
+  String get addStoreToList => 'સ્ટોર લિસ્ટમાં ઉમેરો';
+
+  @override
+  String get yourStoresTapToSelect => 'તમારા સ્ટોર · પસંદ કરવા ટેપ કરો';
+
+  @override
+  String storeCount(int count) {
+    return '$count સ્ટોર';
+  }
+
+  @override
+  String openStore(String name) {
+    return '$name ખોલો';
+  }
+
+  @override
+  String get storeKirana => 'કિરાણા';
+
+  @override
+  String get storeStationery => 'સ્ટેશનરી';
+
+  @override
+  String get storeGeneral => 'જનરલ';
+
+  @override
+  String get storeMedical => 'મેડિકલ';
+
+  @override
+  String get myStores => 'મારા સ્ટોર';
+
+  @override
+  String get addStore => 'સ્ટોર ઉમેરો';
+
+  @override
+  String get signOut => 'સાઇન આઉટ';
+
+  @override
+  String get appLanguage => 'એપની ભાષા';
+
+  @override
+  String get active => 'ચાલુ';
+
+  @override
+  String advanceCredit(String amount) {
+    return 'એડવાન્સ $amount';
+  }
+
+  @override
+  String get custRameshPatel => 'રમેશ પટેલ';
+
+  @override
+  String get custMeenaShah => 'મીના શાહ';
+
+  @override
+  String get custIqbalBhai => 'ઇકબાલ ભાઈ';
+
+  @override
+  String get scenFullBill => '5-વસ્તુ બિલ (₹1,111)';
+
+  @override
+  String get scenUnclearQty => 'જથ્થો પૂછો (જીરું)';
+
+  @override
+  String get scenUnknownItem => 'નવી વસ્તુ / ભાવ પૂછો';
+
+  @override
+  String get scenAskPriceReply => 'ભાવ જણાવો (સાબુદાણા ₹95)';
+
+  @override
+  String get scenAddUdhaar => 'ઉધાર ઉમેરો (રમેશ ₹200)';
+
+  @override
+  String get scenRecordPayment => 'જમા લખો (મીના ₹300)';
+
+  @override
+  String get scenRecordExpense => 'ખર્ચ (ચા ₹50)';
+
+  @override
+  String get scenCheckLowStock => 'ઓછો સ્ટોક જુઓ';
 }

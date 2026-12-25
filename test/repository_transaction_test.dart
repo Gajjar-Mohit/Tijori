@@ -178,4 +178,31 @@ void main() {
       33000,
     );
   });
+
+  test('multi-store isolates data and fuzzy matches customers', () async {
+    final matched = await repo.findOrCreateCustomer(name: 'Ramesh');
+    expect(matched.name, 'Ramesh Patel');
+
+    final stationery = await repo.createStore(
+      name: 'Ganesh Stationery',
+      category: 'stationery',
+      area: 'Surat',
+      seedStarterItems: true,
+      activate: true,
+    );
+
+    final stProducts = await repo.getProducts(storeId: stationery.id);
+    expect(stProducts.any((p) => p.name == 'Notebook'), isTrue);
+    expect(stProducts.any((p) => p.name == 'Aata'), isFalse);
+
+    final stCustomers = await repo.getCustomers(storeId: stationery.id);
+    expect(stCustomers, isEmpty);
+
+    final stHisaab = await repo.getDailyHisaab(storeId: stationery.id);
+    expect(stHisaab.totalSalesPaise, 0);
+
+    // Kirana store remains untouched.
+    final kiranaHisaab = await repo.getDailyHisaab(storeId: 1);
+    expect(kiranaHisaab.totalSalesPaise, 1845000);
+  });
 }

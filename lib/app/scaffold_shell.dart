@@ -5,7 +5,8 @@ import '../l10n/app_localizations.dart';
 import '../shared/widgets/voice_dial.dart';
 import 'theme.dart';
 
-/// Persistent bottom navigation shell: Counter, Stock, (Voice Dial), Khata, Hisaab.
+/// Persistent bottom navigation shell:
+/// Counter, Stock, (Voice Dial), Khata, Hisaab, Profile.
 class ScaffoldShell extends StatelessWidget {
   const ScaffoldShell({super.key, required this.navigationShell});
 
@@ -32,11 +33,11 @@ class ScaffoldShell extends StatelessWidget {
             border: Border(top: BorderSide(color: TijoriColors.hairline)),
           ),
           padding: const EdgeInsets.symmetric(
-            horizontal: TijoriSpacing.sm,
+            horizontal: TijoriSpacing.xs,
             vertical: TijoriSpacing.xs,
           ),
           child: SizedBox(
-            height: TijoriSpacing.dialSmall + TijoriSpacing.sm,
+            height: 64,
             child: Row(
               children: [
                 _NavItem(
@@ -51,12 +52,13 @@ class ScaffoldShell extends StatelessWidget {
                   selected: current == 1,
                   onTap: () => _goBranch(1),
                 ),
-                Expanded(
+                SizedBox(
+                  width: 58,
                   child: Center(
                     heightFactor: 1,
                     child: VoiceDial(
                       state: VoiceDialState.idle,
-                      size: TijoriSpacing.dialSmall,
+                      size: 54,
                       showGlow: false,
                       semanticLabel: l10n.speakToCreateBill,
                       onTap: () => context.push('/listening'),
@@ -75,6 +77,13 @@ class ScaffoldShell extends StatelessWidget {
                   selected: current == 3,
                   onTap: () => _goBranch(3),
                 ),
+                _NavItem(
+                  icon: Icons.person_outline_rounded,
+                  activeIcon: Icons.person_rounded,
+                  label: l10n.navProfile,
+                  selected: current == 4,
+                  onTap: () => _goBranch(4),
+                ),
               ],
             ),
           ),
@@ -87,12 +96,14 @@ class ScaffoldShell extends StatelessWidget {
 class _NavItem extends StatelessWidget {
   const _NavItem({
     required this.icon,
+    this.activeIcon,
     required this.label,
     required this.selected,
     required this.onTap,
   });
 
   final IconData icon;
+  final IconData? activeIcon;
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -102,26 +113,34 @@ class _NavItem extends StatelessWidget {
     final color = selected ? TijoriColors.primary : TijoriColors.muted;
     return Expanded(
       child: InkWell(
-        borderRadius: TijoriRadius.mdAll,
+        borderRadius: TijoriRadius.smAll,
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: TijoriSpacing.minTouch),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, color: color, size: 24),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TijoriText.labelSm(context).copyWith(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  selected ? (activeIcon ?? icon) : icon,
                   color: color,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  size: 22,
                 ),
-              ),
-            ],
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TijoriText.labelSm(context).copyWith(
+                    color: color,
+                    fontSize: 11,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

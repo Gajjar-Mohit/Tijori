@@ -2,7 +2,7 @@ import '../../l10n/app_localizations.dart';
 
 /// Translates known demo seed data & enum keys using offline ARB strings.
 ///
-/// User-created custom product/customer/expense names are returned unchanged.
+/// User-created custom names stay as typed while canonical English stays in DB.
 abstract final class CatalogLocalizer {
   static String productName(AppLocalizations l10n, String rawName) {
     return switch (rawName.trim().toLowerCase()) {
@@ -21,6 +21,25 @@ abstract final class CatalogLocalizer {
       return l10n.demoShopName;
     }
     return rawName;
+  }
+
+  static String customerName(AppLocalizations l10n, String rawName) {
+    return switch (rawName.trim().toLowerCase()) {
+      'ramesh patel' => l10n.custRameshPatel,
+      'meena shah' => l10n.custMeenaShah,
+      'iqbal bhai' => l10n.custIqbalBhai,
+      _ => rawName,
+    };
+  }
+
+  static String storeCategory(AppLocalizations l10n, String categoryKey) {
+    return switch (categoryKey.trim().toLowerCase()) {
+      'kirana' => l10n.storeKirana,
+      'stationery' => l10n.storeStationery,
+      'general' => l10n.storeGeneral,
+      'medical' => l10n.storeMedical,
+      _ => categoryKey,
+    };
   }
 
   static String paymentMode(AppLocalizations l10n, String modeKey) {
@@ -49,6 +68,28 @@ abstract final class CatalogLocalizer {
       'chai & snacks' => l10n.expChaiSnacks,
       'carry bags' => l10n.expCarryBags,
       _ => rawTitle,
+    };
+  }
+
+  static String scenarioLabel(
+    AppLocalizations l10n,
+    String scenarioId,
+    String fallback,
+  ) {
+    return switch (scenarioId) {
+      'full_bill' => l10n.scenFullBill,
+      'unclear_qty' => l10n.scenUnclearQty,
+      'unknown_item' => l10n.scenUnknownItem,
+      'ask_price_reply' => l10n.scenAskPriceReply,
+      'add_udhaar' => l10n.scenAddUdhaar,
+      'record_payment' => l10n.scenRecordPayment,
+      'record_expense' => l10n.scenRecordExpense,
+      'get_report' => l10n.todaysSummary,
+      'get_stock' => l10n.scenCheckLowStock,
+      'too_noisy' => l10n.testTooNoisy,
+      'offline' => l10n.testNoInternet,
+      'mic_off' => l10n.testMicDenied,
+      _ => fallback,
     };
   }
 }
