@@ -58,3 +58,4 @@ device-ss/
 .env
 .env.*
 !.env.example
+lib/core/config/local_keys.dart

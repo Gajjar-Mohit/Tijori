@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../core/config/local_keys.dart';
+
 /// Stores the user-entered Sarvam AI API subscription key strictly inside
 /// platform secure storage (Android Keystore / iOS Keychain).
 ///
@@ -39,12 +41,18 @@ class SarvamApiKeyNotifier extends Notifier<String?> {
   @override
   String? build() {
     Future.microtask(_load);
-    return null;
+    final local = LocalKeys.sarvamApiKey.trim();
+    return local.isEmpty ? null : local;
   }
 
   Future<void> _load() async {
-    final key = await ref.read(sarvamKeyStorageProvider).readKey();
-    state = key;
+    final stored = await ref.read(sarvamKeyStorageProvider).readKey();
+    if (stored != null && stored.isNotEmpty) {
+      state = stored;
+      return;
+    }
+    final local = LocalKeys.sarvamApiKey.trim();
+    state = local.isEmpty ? null : local;
   }
 
   Future<void> save(String apiKey) async {

@@ -1,5 +1,7 @@
-/// Runtime configuration loaded strictly from `--dart-define` or
-/// `--dart-define-from-file` at build/run time.
+import 'local_keys.dart';
+
+/// Runtime configuration loaded from `--dart-define` / `--dart-define-from-file`
+/// first, falling back to gitignored `lib/core/config/local_keys.dart`.
 ///
 /// Never bundles `.env` into app assets and never accepts a `service_role` or
 /// secret key on the client.
@@ -25,16 +27,22 @@ abstract final class SupabaseConfig {
     return v;
   }
 
-  static String get url => _clean(_rawUrl);
-
-  /// Active public client key (`SUPABASE_PUBLISHABLE_KEY`, or fallback
-  /// `SUPABASE_ANON_KEY` if that name is used in the local env file).
-  static String get publishableKey {
-    final primary = _clean(_rawPublishableKey);
-    return primary.isNotEmpty ? primary : _clean(_rawAnonKeyFallback);
+  static String get url {
+    final env = _clean(_rawUrl);
+    return env.isNotEmpty ? env : _clean(LocalKeys.supabaseUrl);
   }
 
-  /// True when both URL and public key were provided at build time.
+  /// Active public client key (`SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_ANON_KEY`,
+  /// or local `LocalKeys.supabasePublishableKey`).
+  static String get publishableKey {
+    final primary = _clean(_rawPublishableKey);
+    if (primary.isNotEmpty) return primary;
+    final fallback = _clean(_rawAnonKeyFallback);
+    if (fallback.isNotEmpty) return fallback;
+    return _clean(LocalKeys.supabasePublishableKey);
+  }
+
+  /// True when both URL and public key are present.
   static bool get isConfigured => url.isNotEmpty && publishableKey.isNotEmpty;
 
   /// Defensive check: rejects accidental `service_role` / secret keys.
@@ -48,11 +56,11 @@ abstract final class SupabaseConfig {
   static String? get unavailableReason {
     if (initError != null && initError!.isNotEmpty) return initError;
     if (url.isEmpty && publishableKey.isEmpty) {
-      return 'Missing SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY in build defines.';
+      return 'Missing SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY (set in local_keys.dart or --dart-define-from-file=.env).';
     }
-    if (url.isEmpty) return 'Missing SUPABASE_URL in build defines.';
+    if (url.isEmpty) return 'Missing SUPABASE_URL.';
     if (publishableKey.isEmpty) {
-      return 'Missing SUPABASE_PUBLISHABLE_KEY (or SUPABASE_ANON_KEY) in build defines.';
+      return 'Missing SUPABASE_PUBLISHABLE_KEY (or SUPABASE_ANON_KEY).';
     }
     if (!looksSafePublicKey) {
       return 'Refused unsafe key type on client. Use a publishable/anon key.';
