@@ -53,3 +53,8 @@ app.*.map.json
 
 # Local device screenshots for bug triage
 device-ss/
+
+# Local environment secrets (never commit!)
+.env
+.env.*
+!.env.example
