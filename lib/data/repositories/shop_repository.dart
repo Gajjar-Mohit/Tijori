@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
@@ -18,7 +20,7 @@ class BillItemInput {
     this.costPricePaise,
   });
 
-  final int? productId;
+  final String? productId;
   final String productName;
   final MeasureUnit unit;
   final int baseQuantity;
@@ -42,7 +44,7 @@ class StockItemInput {
     required this.unitCostPaise,
   });
 
-  final int productId;
+  final String productId;
   final String productName;
   final MeasureUnit unit;
   final int baseQuantity;
@@ -102,19 +104,53 @@ class DailyHisaab {
 }
 
 /// Single repository owning all store-scoped transactional Drift reads & writes.
+///
+/// Every non-demo mutation writes its [Outbox] row in the same SQLite
+/// transaction so offline edits can never be lost before syncing.
 class ShopRepository {
   ShopRepository(this._db, {Uuid? uuid}) : _uuid = uuid ?? const Uuid();
 
   final AppDatabase _db;
   final Uuid _uuid;
 
-  Future<int> _resolveStoreId(int? storeId) async {
-    if (storeId != null) return storeId;
+  DateTime _nowUtc() => DateTime.now().toUtc();
+
+  Future<String> _resolveStoreId(String? storeId) async {
+    if (storeId != null && storeId.isNotEmpty) return storeId;
     final settings = await getSettings();
-    if (settings?.activeStoreId != null) return settings!.activeStoreId!;
+    if (settings?.activeStoreId != null &&
+        settings!.activeStoreId!.isNotEmpty) {
+      return settings.activeStoreId!;
+    }
     final stores = await getStores();
     if (stores.isNotEmpty) return stores.first.id;
-    return 1;
+    throw const StorageError('No store configured yet');
+  }
+
+  Future<void> _enqueueOutbox({
+    required String entityType,
+    required String entityId,
+    required String storeId,
+    required String operation,
+    required Map<String, Object?> payload,
+    required String idempotencyKey,
+    required DateTime now,
+  }) async {
+    await _db
+        .into(_db.outbox)
+        .insert(
+          OutboxCompanion.insert(
+            id: _uuid.v4(),
+            entityType: entityType,
+            entityId: entityId,
+            storeId: storeId,
+            operation: operation,
+            payloadJson: jsonEncode(payload),
+            idempotencyKey: idempotencyKey,
+            createdAt: now,
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
   }
 
   // --- Settings & Auth ---
@@ -136,11 +172,19 @@ class ShopRepository {
     String? languageCode,
     bool? onboardingDone,
     bool? isAuthenticated,
+    String? ownerUserId,
+    bool clearOwnerUserId = false,
     String? ownerName,
+    String? ownerEmail,
+    bool clearOwnerEmail = false,
     String? ownerPhone,
-    int? activeStoreId,
+    String? activeStoreId,
+    bool clearActiveStoreId = false,
     bool? demoMode,
     String? gstOrPhone,
+    DateTime? lastSyncAt,
+    String? lastSyncError,
+    bool clearLastSyncError = false,
   }) async {
     final existing = await getSettings();
     if (existing == null) {
@@ -155,11 +199,15 @@ class ShopRepository {
               languageCode: Value(languageCode ?? 'en'),
               onboardingDone: Value(onboardingDone ?? false),
               isAuthenticated: Value(isAuthenticated ?? false),
+              ownerUserId: Value(ownerUserId),
               ownerName: Value(ownerName),
+              ownerEmail: Value(ownerEmail),
               ownerPhone: Value(ownerPhone),
               activeStoreId: Value(activeStoreId),
               demoMode: Value(demoMode ?? true),
               gstOrPhone: Value(gstOrPhone),
+              lastSyncAt: Value(lastSyncAt),
+              lastSyncError: Value(lastSyncError),
             ),
           );
       return;
@@ -178,53 +226,152 @@ class ShopRepository {
         isAuthenticated: isAuthenticated == null
             ? const Value.absent()
             : Value(isAuthenticated),
+        ownerUserId: clearOwnerUserId
+            ? const Value(null)
+            : (ownerUserId == null ? const Value.absent() : Value(ownerUserId)),
         ownerName: ownerName == null
             ? const Value.absent()
             : Value(ownerName.trim()),
+        ownerEmail: clearOwnerEmail
+            ? const Value(null)
+            : (ownerEmail == null
+                  ? const Value.absent()
+                  : Value(ownerEmail.trim())),
         ownerPhone: ownerPhone == null
             ? const Value.absent()
             : Value(ownerPhone.trim()),
-        activeStoreId: activeStoreId == null
-            ? const Value.absent()
-            : Value(activeStoreId),
+        activeStoreId: clearActiveStoreId
+            ? const Value(null)
+            : (activeStoreId == null
+                  ? const Value.absent()
+                  : Value(activeStoreId)),
         demoMode: demoMode == null ? const Value.absent() : Value(demoMode),
         gstOrPhone: gstOrPhone == null
             ? const Value.absent()
             : Value(gstOrPhone.trim().isEmpty ? null : gstOrPhone.trim()),
+        lastSyncAt: lastSyncAt == null
+            ? const Value.absent()
+            : Value(lastSyncAt.toUtc()),
+        lastSyncError: clearLastSyncError
+            ? const Value(null)
+            : (lastSyncError == null
+                  ? const Value.absent()
+                  : Value(lastSyncError)),
       ),
     );
   }
 
-  Future<void> signIn({required String phone, String? ownerName}) async {
+  Future<void> signIn({
+    String? userId,
+    String? email,
+    String? phone,
+    String? ownerName,
+    bool wipeIfDifferentUser = true,
+  }) async {
+    final existing = await getSettings();
+    final isDifferentAccount =
+        wipeIfDifferentUser &&
+        userId != null &&
+        existing?.ownerUserId != null &&
+        existing!.ownerUserId != userId;
+    if (isDifferentAccount) {
+      await SeedData.clearAllData(_db);
+    }
     await updateSettings(
       isAuthenticated: true,
-      ownerPhone: phone.trim(),
+      ownerUserId: userId,
+      ownerEmail: email,
+      ownerPhone: phone,
       ownerName: ownerName?.trim().isNotEmpty == true
           ? ownerName!.trim()
-          : SeedData.defaultOwnerName,
+          : (email?.split('@').first ?? SeedData.defaultOwnerName),
+      clearActiveStoreId: isDifferentAccount,
+      demoMode: userId == null,
+      clearLastSyncError: true,
     );
   }
 
-  Future<void> signOut() async {
-    await updateSettings(isAuthenticated: false);
+  /// Signs out locally. Wipes user-scoped tables so two accounts never mix
+  /// on the same device while preserving language & onboarding state.
+  Future<void> signOut({bool clearLocalData = true}) async {
+    if (clearLocalData) {
+      await SeedData.clearAllData(_db);
+    }
+    await updateSettings(
+      isAuthenticated: false,
+      clearOwnerUserId: true,
+      clearOwnerEmail: true,
+      clearActiveStoreId: clearLocalData,
+      clearLastSyncError: true,
+    );
   }
 
   Future<void> resetDemoData({bool markOnboardingDone = true}) {
     return SeedData.resetAndSeed(_db, markOnboardingDone: markOnboardingDone);
   }
 
+  /// Recomputes cached `products.stockBaseQty` and `customers.balanceDuePaise`
+  /// directly from the append-only `stock_movements` and `khata_entries` ledgers.
+  Future<void> recomputeBalancesFromLedgers({String? storeId}) async {
+    await _db.transaction(() async {
+      final prodQuery = _db.select(_db.products);
+      if (storeId != null) prodQuery.where((t) => t.storeId.equals(storeId));
+      final products = await prodQuery.get();
+      for (final p in products) {
+        final row = await _db
+            .customSelect(
+              'SELECT COALESCE(SUM(delta_base_qty), 0) AS qty '
+              'FROM stock_movements WHERE store_id = ? AND product_id = ? AND deleted_at IS NULL',
+              variables: [
+                Variable.withString(p.storeId),
+                Variable.withString(p.id),
+              ],
+            )
+            .getSingle();
+        final qty = row.read<int>('qty');
+        if (qty != p.stockBaseQty) {
+          await (_db.update(_db.products)..where((t) => t.id.equals(p.id)))
+              .write(ProductsCompanion(stockBaseQty: Value(qty)));
+        }
+      }
+
+      final custQuery = _db.select(_db.customers);
+      if (storeId != null) custQuery.where((t) => t.storeId.equals(storeId));
+      final customers = await custQuery.get();
+      for (final c in customers) {
+        final row = await _db
+            .customSelect(
+              'SELECT COALESCE(SUM(amount_delta_paise), 0) AS bal '
+              'FROM khata_entries WHERE store_id = ? AND customer_id = ? AND deleted_at IS NULL',
+              variables: [
+                Variable.withString(c.storeId),
+                Variable.withString(c.id),
+              ],
+            )
+            .getSingle();
+        final bal = row.read<int>('bal');
+        if (bal != c.balanceDuePaise) {
+          await (_db.update(_db.customers)..where((t) => t.id.equals(c.id)))
+              .write(CustomersCompanion(balanceDuePaise: Value(bal)));
+        }
+      }
+    });
+  }
+
   // --- Stores ---
 
   Stream<List<Store>> watchStores() {
-    return (_db.select(
-      _db.stores,
-    )..orderBy([(t) => OrderingTerm.asc(t.id)])).watch();
+    return (_db.select(_db.stores)
+          ..where((t) => t.deletedAt.isNull())
+          ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
+        .watch();
   }
 
   Future<List<Store>> getStores() {
-    return (_db.select(
-      _db.stores,
-    )..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
+    return (_db.select(_db.stores)
+          ..where((t) => t.deletedAt.isNull())
+          ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
+        .get();
   }
 
   Future<Store> createStore({
@@ -233,37 +380,72 @@ class ShopRepository {
     String? area,
     bool seedStarterItems = true,
     bool activate = true,
+    bool isDemo = false,
   }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
       throw const ValidationError('Store name is required', field: 'name');
     }
-    final id = await _db
-        .into(_db.stores)
-        .insert(
-          StoresCompanion.insert(
-            name: trimmed,
-            category: Value(category),
-            area: Value(area?.trim().isEmpty == true ? null : area?.trim()),
-            isDemo: const Value(false),
-            createdAt: DateTime.now(),
-          ),
+    final cleanArea = area?.trim().isEmpty == true ? null : area?.trim();
+    final now = _nowUtc();
+    final id = _uuid.v4();
+    final idemKey = _uuid.v4();
+
+    final store = await _db.transaction(() async {
+      await _db
+          .into(_db.stores)
+          .insert(
+            StoresCompanion.insert(
+              id: id,
+              idempotencyKey: idemKey,
+              name: trimmed,
+              category: Value(category),
+              area: Value(cleanArea),
+              isDemo: Value(isDemo),
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+      if (!isDemo) {
+        await _enqueueOutbox(
+          entityType: 'store',
+          entityId: id,
+          storeId: id,
+          operation: 'upsert',
+          idempotencyKey: 'store-$idemKey',
+          now: now,
+          payload: {
+            'id': id,
+            'idempotency_key': idemKey,
+            'name': trimmed,
+            'category': category,
+            'area': cleanArea,
+            'is_demo': isDemo,
+            'created_at': now.toIso8601String(),
+            'updated_at': now.toIso8601String(),
+          },
         );
-    if (seedStarterItems) {
-      await SeedData.seedStarterProductsForStore(
-        _db,
-        storeId: id,
-        category: category,
-      );
-    }
+      }
+      if (seedStarterItems) {
+        await SeedData.seedStarterProductsForStore(
+          _db,
+          storeId: id,
+          category: category,
+        );
+      }
+      return (_db.select(
+        _db.stores,
+      )..where((t) => t.id.equals(id))).getSingle();
+    });
+
     if (activate) {
       await updateSettings(
-        activeStoreId: id,
+        activeStoreId: store.id,
         shopName: trimmed,
         onboardingDone: true,
       );
     }
-    return (_db.select(_db.stores)..where((t) => t.id.equals(id))).getSingle();
+    return store;
   }
 
   Future<void> setActiveStore(Store store) async {
@@ -276,26 +458,28 @@ class ShopRepository {
 
   // --- Products & Stock ---
 
-  Stream<List<Product>> watchProducts({int? storeId}) {
+  Stream<List<Product>> watchProducts({String? storeId}) {
     final query = _db.select(_db.products)
+      ..where((t) => t.deletedAt.isNull())
       ..orderBy([(t) => OrderingTerm.asc(t.name)]);
-    if (storeId != null) {
+    if (storeId != null && storeId.isNotEmpty) {
       query.where((t) => t.storeId.equals(storeId));
     }
     return query.watch();
   }
 
-  Future<List<Product>> getProducts({int? storeId}) async {
+  Future<List<Product>> getProducts({String? storeId}) async {
     final sid = await _resolveStoreId(storeId);
     return (_db.select(_db.products)
           ..where((t) => t.storeId.equals(sid))
+          ..where((t) => t.deletedAt.isNull())
           ..orderBy([(t) => OrderingTerm.asc(t.name)]))
         .get();
   }
 
   Future<Product> upsertProduct({
-    int? id,
-    int? storeId,
+    String? id,
+    String? storeId,
     required String name,
     required MeasureUnit unit,
     required int sellingPricePaise,
@@ -303,6 +487,7 @@ class ShopRepository {
     int stockBaseQty = 0,
     int? lowStockThresholdBaseQty,
     String aliases = '',
+    bool isDemo = false,
   }) async {
     if (name.trim().isEmpty) {
       throw const ValidationError('Product name is required', field: 'name');
@@ -313,51 +498,192 @@ class ShopRepository {
         field: 'price',
       );
     }
-    if (id != null) {
-      await (_db.update(_db.products)..where((t) => t.id.equals(id))).write(
-        ProductsCompanion(
-          name: Value(name.trim()),
-          unitKey: Value(unit.key),
-          sellingPricePaise: Value(sellingPricePaise),
-          costPricePaise: Value(costPricePaise),
-          stockBaseQty: Value(stockBaseQty),
-          lowStockThresholdBaseQty: lowStockThresholdBaseQty == null
-              ? const Value.absent()
-              : Value(lowStockThresholdBaseQty),
-          aliases: Value(aliases.trim().toLowerCase()),
-        ),
-      );
-      return (_db.select(
-        _db.products,
-      )..where((t) => t.id.equals(id))).getSingle();
-    }
-    final sid = await _resolveStoreId(storeId);
-    final newId = await _db
-        .into(_db.products)
-        .insert(
-          ProductsCompanion.insert(
-            storeId: Value(sid),
-            name: name.trim(),
-            aliases: Value(aliases.trim().toLowerCase()),
-            unitKey: unit.key,
-            sellingPricePaise: sellingPricePaise,
+    final now = _nowUtc();
+    final cleanName = name.trim();
+    final cleanAliases = aliases.trim().toLowerCase();
+
+    return _db.transaction(() async {
+      if (id != null) {
+        final existing = await (_db.select(
+          _db.products,
+        )..where((t) => t.id.equals(id))).getSingle();
+        final threshold =
+            lowStockThresholdBaseQty ?? existing.lowStockThresholdBaseQty;
+        final stockDelta = stockBaseQty - existing.stockBaseQty;
+
+        await (_db.update(_db.products)..where((t) => t.id.equals(id))).write(
+          ProductsCompanion(
+            name: Value(cleanName),
+            unitKey: Value(unit.key),
+            sellingPricePaise: Value(sellingPricePaise),
             costPricePaise: Value(costPricePaise),
             stockBaseQty: Value(stockBaseQty),
-            lowStockThresholdBaseQty: Value(
-              lowStockThresholdBaseQty ??
-                  (unit == MeasureUnit.count ? 10 : 5000),
-            ),
-            isDemo: const Value(false),
+            lowStockThresholdBaseQty: Value(threshold),
+            aliases: Value(cleanAliases),
+            updatedAt: Value(now),
           ),
         );
-    return (_db.select(
-      _db.products,
-    )..where((t) => t.id.equals(newId))).getSingle();
+
+        if (!existing.isDemo) {
+          await _enqueueOutbox(
+            entityType: 'product',
+            entityId: id,
+            storeId: existing.storeId,
+            operation: 'upsert',
+            idempotencyKey: 'prod-upd-$id-${now.microsecondsSinceEpoch}',
+            now: now,
+            payload: {
+              'id': id,
+              'store_id': existing.storeId,
+              'idempotency_key': existing.idempotencyKey,
+              'name': cleanName,
+              'aliases': cleanAliases,
+              'unit_key': unit.key,
+              'selling_price_paise': sellingPricePaise,
+              'cost_price_paise': costPricePaise,
+              'low_stock_threshold_base_qty': threshold,
+              'is_demo': existing.isDemo,
+              'updated_at': now.toIso8601String(),
+            },
+          );
+        }
+
+        if (stockDelta != 0) {
+          final movId = _uuid.v4();
+          final movKey = 'adj-$id-${now.microsecondsSinceEpoch}';
+          await _db
+              .into(_db.stockMovements)
+              .insert(
+                StockMovementsCompanion.insert(
+                  id: movId,
+                  storeId: existing.storeId,
+                  productId: id,
+                  idempotencyKey: movKey,
+                  reason: 'adjustment',
+                  deltaBaseQty: stockDelta,
+                  createdAt: now,
+                  updatedAt: now,
+                ),
+              );
+          if (!existing.isDemo) {
+            await _enqueueOutbox(
+              entityType: 'stock_movement',
+              entityId: movId,
+              storeId: existing.storeId,
+              operation: 'rpc',
+              idempotencyKey: 'sm-$movKey',
+              now: now,
+              payload: {
+                'p_movement_id': movId,
+                'p_store_id': existing.storeId,
+                'p_product_id': id,
+                'p_idempotency_key': movKey,
+                'p_reason': 'adjustment',
+                'p_delta_base_qty': stockDelta,
+                'p_created_at': now.toIso8601String(),
+              },
+            );
+          }
+        }
+        return (_db.select(
+          _db.products,
+        )..where((t) => t.id.equals(id))).getSingle();
+      }
+
+      final sid = await _resolveStoreId(storeId);
+      final newId = _uuid.v4();
+      final idemKey = _uuid.v4();
+      final threshold =
+          lowStockThresholdBaseQty ?? (unit == MeasureUnit.count ? 10 : 5000);
+      await _db
+          .into(_db.products)
+          .insert(
+            ProductsCompanion.insert(
+              id: newId,
+              storeId: sid,
+              idempotencyKey: idemKey,
+              name: cleanName,
+              aliases: Value(cleanAliases),
+              unitKey: unit.key,
+              sellingPricePaise: sellingPricePaise,
+              costPricePaise: Value(costPricePaise),
+              stockBaseQty: Value(stockBaseQty),
+              lowStockThresholdBaseQty: Value(threshold),
+              isDemo: Value(isDemo),
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+      if (!isDemo) {
+        await _enqueueOutbox(
+          entityType: 'product',
+          entityId: newId,
+          storeId: sid,
+          operation: 'upsert',
+          idempotencyKey: 'prod-$idemKey',
+          now: now,
+          payload: {
+            'id': newId,
+            'store_id': sid,
+            'idempotency_key': idemKey,
+            'name': cleanName,
+            'aliases': cleanAliases,
+            'unit_key': unit.key,
+            'selling_price_paise': sellingPricePaise,
+            'cost_price_paise': costPricePaise,
+            'low_stock_threshold_base_qty': threshold,
+            'is_demo': isDemo,
+            'created_at': now.toIso8601String(),
+            'updated_at': now.toIso8601String(),
+          },
+        );
+      }
+      if (stockBaseQty != 0) {
+        final movId = _uuid.v4();
+        final movKey = 'open-$idemKey';
+        await _db
+            .into(_db.stockMovements)
+            .insert(
+              StockMovementsCompanion.insert(
+                id: movId,
+                storeId: sid,
+                productId: newId,
+                idempotencyKey: movKey,
+                reason: 'opening',
+                deltaBaseQty: stockBaseQty,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        if (!isDemo) {
+          await _enqueueOutbox(
+            entityType: 'stock_movement',
+            entityId: movId,
+            storeId: sid,
+            operation: 'rpc',
+            idempotencyKey: 'sm-$movKey',
+            now: now,
+            payload: {
+              'p_movement_id': movId,
+              'p_store_id': sid,
+              'p_product_id': newId,
+              'p_idempotency_key': movKey,
+              'p_reason': 'opening',
+              'p_delta_base_qty': stockBaseQty,
+              'p_created_at': now.toIso8601String(),
+            },
+          );
+        }
+      }
+      return (_db.select(
+        _db.products,
+      )..where((t) => t.id.equals(newId))).getSingle();
+    });
   }
 
   /// Adds incoming stock items and updates product cost price in one transaction.
   Future<StockEntry> saveStockEntry({
-    int? storeId,
+    String? storeId,
     required String idempotencyKey,
     required String supplierName,
     String? billRef,
@@ -368,9 +694,11 @@ class ShopRepository {
       throw const ValidationError('Add at least one stock item');
     }
     final sid = await _resolveStoreId(storeId);
+    final now = _nowUtc();
     return _db.transaction(() async {
       final existing =
           await (_db.select(_db.stockEntries)
+                ..where((t) => t.storeId.equals(sid))
                 ..where((t) => t.idempotencyKey.equals(idempotencyKey)))
               .getSingleOrNull();
       if (existing != null) return existing;
@@ -385,36 +713,65 @@ class ShopRepository {
         totalCost += item.lineTotalPaise;
       }
 
-      final entryId = await _db
+      final cleanSupplier = supplierName.trim().isEmpty
+          ? 'Supplier'
+          : supplierName.trim();
+      final cleanRef = billRef?.trim().isEmpty == true ? null : billRef?.trim();
+      final entryId = _uuid.v4();
+
+      await _db
           .into(_db.stockEntries)
           .insert(
             StockEntriesCompanion.insert(
-              storeId: Value(sid),
+              id: entryId,
+              storeId: sid,
               idempotencyKey: idempotencyKey,
-              supplierName: supplierName.trim().isEmpty
-                  ? 'Supplier'
-                  : supplierName.trim(),
-              billRef: Value(
-                billRef?.trim().isEmpty == true ? null : billRef?.trim(),
-              ),
+              supplierName: cleanSupplier,
+              billRef: Value(cleanRef),
               totalCostPaise: totalCost,
               isDemo: Value(isDemo),
-              createdAt: DateTime.now(),
+              createdAt: now,
+              updatedAt: now,
             ),
           );
 
+      final rpcItems = <Map<String, Object?>>[];
+      var idx = 0;
       for (final item in items) {
+        idx += 1;
+        final itemId = _uuid.v4();
+        final movId = _uuid.v4();
+        final lineTotal = item.lineTotalPaise;
         await _db
             .into(_db.stockEntryItems)
             .insert(
               StockEntryItemsCompanion.insert(
+                id: itemId,
+                storeId: sid,
                 stockEntryId: entryId,
                 productId: item.productId,
                 productNameSnapshot: item.productName,
                 unitKey: item.unit.key,
                 baseQuantity: item.baseQuantity,
                 unitCostPaise: item.unitCostPaise,
-                lineTotalPaise: item.lineTotalPaise,
+                lineTotalPaise: lineTotal,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        await _db
+            .into(_db.stockMovements)
+            .insert(
+              StockMovementsCompanion.insert(
+                id: movId,
+                storeId: sid,
+                productId: item.productId,
+                idempotencyKey: '$idempotencyKey-rsm-$idx',
+                reason: 'restock',
+                deltaBaseQty: item.baseQuantity,
+                refStockEntryId: Value(entryId),
+                createdAt: now,
+                updatedAt: now,
               ),
             );
         final product = await (_db.select(
@@ -426,7 +783,40 @@ class ShopRepository {
           ProductsCompanion(
             stockBaseQty: Value(product.stockBaseQty + item.baseQuantity),
             costPricePaise: Value(item.unitCostPaise),
+            updatedAt: Value(now),
           ),
+        );
+        rpcItems.add({
+          'id': itemId,
+          'stock_movement_id': movId,
+          'product_id': item.productId,
+          'product_name_snapshot': item.productName,
+          'unit_key': item.unit.key,
+          'base_quantity': item.baseQuantity,
+          'unit_cost_paise': item.unitCostPaise,
+          'line_total_paise': lineTotal,
+        });
+      }
+
+      if (!isDemo) {
+        await _enqueueOutbox(
+          entityType: 'stock_entry',
+          entityId: entryId,
+          storeId: sid,
+          operation: 'rpc',
+          idempotencyKey: 'stock-entry-$idempotencyKey',
+          now: now,
+          payload: {
+            'p_entry_id': entryId,
+            'p_store_id': sid,
+            'p_idempotency_key': idempotencyKey,
+            'p_supplier_name': cleanSupplier,
+            'p_bill_ref': cleanRef,
+            'p_total_cost_paise': totalCost,
+            'p_is_demo': isDemo,
+            'p_created_at': now.toIso8601String(),
+            'p_items': rpcItems,
+          },
         );
       }
 
@@ -439,12 +829,12 @@ class ShopRepository {
   // --- Billing (Single Atomic Transaction + Idempotency + Reversals) ---
 
   Future<SavedBillResult> saveBill({
-    int? storeId,
+    String? storeId,
     required String idempotencyKey,
     required List<BillItemInput> items,
     required String paymentMode,
     int cashReceivedPaise = 0,
-    int? customerId,
+    String? customerId,
     String? notes,
     bool isDemo = false,
   }) async {
@@ -458,10 +848,12 @@ class ShopRepository {
       throw const ValidationError('Select a customer for Udhaar');
     }
     final sid = await _resolveStoreId(storeId);
+    final now = _nowUtc();
 
     return _db.transaction(() async {
       final existing =
           await (_db.select(_db.bills)
+                ..where((t) => t.storeId.equals(sid))
                 ..where((t) => t.idempotencyKey.equals(idempotencyKey)))
               .getSingleOrNull();
       if (existing != null) {
@@ -497,17 +889,19 @@ class ShopRepository {
       final billCount = await _db
           .customSelect(
             'SELECT COUNT(*) AS cnt FROM bills WHERE store_id = ?',
-            variables: [Variable.withInt(sid)],
+            variables: [Variable.withString(sid)],
           )
           .getSingle();
       final nextNumber = (billCount.read<int>('cnt')) + 1;
       final billNumber = 'T-${nextNumber.toString().padLeft(3, '0')}';
+      final billId = _uuid.v4();
 
-      final billId = await _db
+      await _db
           .into(_db.bills)
           .insert(
             BillsCompanion.insert(
-              storeId: Value(sid),
+              id: billId,
+              storeId: sid,
               idempotencyKey: idempotencyKey,
               billNumber: billNumber,
               status: const Value('completed'),
@@ -518,11 +912,17 @@ class ShopRepository {
               changePaise: Value(change),
               notes: Value(notes),
               isDemo: Value(isDemo),
-              createdAt: DateTime.now(),
+              createdAt: now,
+              updatedAt: now,
             ),
           );
 
+      final rpcItems = <Map<String, Object?>>[];
+      var idx = 0;
       for (final item in items) {
+        idx += 1;
+        final itemId = _uuid.v4();
+        final movId = _uuid.v4();
         int? costSnapshot = item.costPricePaise;
         if (item.productId != null) {
           final product = await (_db.select(
@@ -535,14 +935,33 @@ class ShopRepository {
             )..where((t) => t.id.equals(product.id))).write(
               ProductsCompanion(
                 stockBaseQty: Value(product.stockBaseQty - item.baseQuantity),
+                updatedAt: Value(now),
               ),
             );
+            await _db
+                .into(_db.stockMovements)
+                .insert(
+                  StockMovementsCompanion.insert(
+                    id: movId,
+                    storeId: sid,
+                    productId: product.id,
+                    idempotencyKey: '$idempotencyKey-sm-$idx',
+                    reason: 'sale',
+                    deltaBaseQty: -item.baseQuantity,
+                    refBillId: Value(billId),
+                    createdAt: now,
+                    updatedAt: now,
+                  ),
+                );
           }
         }
+        final lineTotal = item.lineTotalPaise;
         await _db
             .into(_db.billItems)
             .insert(
               BillItemsCompanion.insert(
+                id: itemId,
+                storeId: sid,
                 billId: billId,
                 productId: Value(item.productId),
                 productNameSnapshot: item.productName,
@@ -550,9 +969,22 @@ class ShopRepository {
                 baseQuantity: item.baseQuantity,
                 unitPricePaiseSnapshot: item.unitPricePaise,
                 costPricePaiseSnapshot: Value(costSnapshot),
-                lineTotalPaise: item.lineTotalPaise,
+                lineTotalPaise: lineTotal,
+                createdAt: now,
+                updatedAt: now,
               ),
             );
+        rpcItems.add({
+          'id': itemId,
+          'stock_movement_id': movId,
+          'product_id': item.productId,
+          'product_name_snapshot': item.productName,
+          'unit_key': item.unit.key,
+          'base_quantity': item.baseQuantity,
+          'unit_price_paise_snapshot': item.unitPricePaise,
+          'cost_price_paise_snapshot': costSnapshot,
+          'line_total_paise': lineTotal,
+        });
       }
 
       if (paymentMode == 'udhaar' && customerId != null) {
@@ -564,13 +996,15 @@ class ShopRepository {
         )..where((t) => t.id.equals(customerId))).write(
           CustomersCompanion(
             balanceDuePaise: Value(customer.balanceDuePaise + totalPaise),
+            updatedAt: Value(now),
           ),
         );
         await _db
             .into(_db.khataEntries)
             .insert(
               KhataEntriesCompanion.insert(
-                storeId: Value(sid),
+                id: _uuid.v4(),
+                storeId: sid,
                 idempotencyKey: 'bill-udhaar-$idempotencyKey',
                 customerId: customerId,
                 billId: Value(billId),
@@ -578,9 +1012,36 @@ class ShopRepository {
                 amountDeltaPaise: totalPaise,
                 note: Value('Bill $billNumber'),
                 isDemo: Value(isDemo),
-                createdAt: DateTime.now(),
+                createdAt: now,
+                updatedAt: now,
               ),
             );
+      }
+
+      if (!isDemo) {
+        await _enqueueOutbox(
+          entityType: 'bill',
+          entityId: billId,
+          storeId: sid,
+          operation: 'rpc',
+          idempotencyKey: 'bill-$idempotencyKey',
+          now: now,
+          payload: {
+            'p_bill_id': billId,
+            'p_store_id': sid,
+            'p_idempotency_key': idempotencyKey,
+            'p_bill_number': billNumber,
+            'p_payment_mode': paymentMode,
+            'p_customer_id': customerId,
+            'p_total_paise': totalPaise,
+            'p_cash_received_paise': received,
+            'p_change_paise': change,
+            'p_notes': notes,
+            'p_is_demo': isDemo,
+            'p_created_at': now.toIso8601String(),
+            'p_items': rpcItems,
+          },
+        );
       }
 
       final bill = await (_db.select(
@@ -597,8 +1058,156 @@ class ShopRepository {
     });
   }
 
+  /// Internal helper to reverse a bill inside an already-open transaction.
+  Future<Bill> _reverseInsideTxn(Bill original, String? reason) async {
+    final now = _nowUtc();
+    final existingReversal = await (_db.select(
+      _db.bills,
+    )..where((t) => t.reversesBillId.equals(original.id))).getSingleOrNull();
+    if (existingReversal != null) return existingReversal;
+
+    final originalItems = await (_db.select(
+      _db.billItems,
+    )..where((t) => t.billId.equals(original.id))).get();
+
+    final revId = _uuid.v4();
+    final revKey = 'reversal-${original.idempotencyKey}';
+    final noteText = reason ?? 'Reversal of ${original.billNumber}';
+
+    await _db
+        .into(_db.bills)
+        .insert(
+          BillsCompanion.insert(
+            id: revId,
+            storeId: original.storeId,
+            idempotencyKey: revKey,
+            billNumber: 'R-${original.billNumber}',
+            status: const Value('reversal'),
+            reversesBillId: Value(original.id),
+            paymentMode: original.paymentMode,
+            customerId: Value(original.customerId),
+            totalPaise: -original.totalPaise,
+            cashReceivedPaise: Value(-original.cashReceivedPaise),
+            changePaise: Value(-original.changePaise),
+            notes: Value(noteText),
+            isDemo: Value(original.isDemo),
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+
+    var idx = 0;
+    for (final item in originalItems) {
+      idx += 1;
+      await _db
+          .into(_db.billItems)
+          .insert(
+            BillItemsCompanion.insert(
+              id: _uuid.v4(),
+              storeId: original.storeId,
+              billId: revId,
+              productId: Value(item.productId),
+              productNameSnapshot: item.productNameSnapshot,
+              unitKey: item.unitKey,
+              baseQuantity: -item.baseQuantity,
+              unitPricePaiseSnapshot: item.unitPricePaiseSnapshot,
+              costPricePaiseSnapshot: Value(item.costPricePaiseSnapshot),
+              lineTotalPaise: -item.lineTotalPaise,
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+      if (item.productId != null) {
+        final product = await (_db.select(
+          _db.products,
+        )..where((t) => t.id.equals(item.productId!))).getSingleOrNull();
+        if (product != null) {
+          await (_db.update(
+            _db.products,
+          )..where((t) => t.id.equals(product.id))).write(
+            ProductsCompanion(
+              stockBaseQty: Value(product.stockBaseQty + item.baseQuantity),
+              updatedAt: Value(now),
+            ),
+          );
+          await _db
+              .into(_db.stockMovements)
+              .insert(
+                StockMovementsCompanion.insert(
+                  id: _uuid.v4(),
+                  storeId: original.storeId,
+                  productId: product.id,
+                  idempotencyKey: '$revKey-rsm-$idx',
+                  reason: 'reversal',
+                  deltaBaseQty: item.baseQuantity,
+                  refBillId: Value(revId),
+                  createdAt: now,
+                  updatedAt: now,
+                ),
+              );
+        }
+      }
+    }
+
+    if (original.paymentMode == 'udhaar' && original.customerId != null) {
+      final customer = await (_db.select(
+        _db.customers,
+      )..where((t) => t.id.equals(original.customerId!))).getSingle();
+      await (_db.update(
+        _db.customers,
+      )..where((t) => t.id.equals(customer.id))).write(
+        CustomersCompanion(
+          balanceDuePaise: Value(
+            customer.balanceDuePaise - original.totalPaise,
+          ),
+          updatedAt: Value(now),
+        ),
+      );
+      await _db
+          .into(_db.khataEntries)
+          .insert(
+            KhataEntriesCompanion.insert(
+              id: _uuid.v4(),
+              storeId: original.storeId,
+              idempotencyKey: 'khata-$revKey',
+              customerId: customer.id,
+              billId: Value(revId),
+              entryType: 'reversal',
+              amountDeltaPaise: -original.totalPaise,
+              note: Value(noteText),
+              isDemo: Value(original.isDemo),
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+    }
+
+    if (!original.isDemo) {
+      await _enqueueOutbox(
+        entityType: 'bill_reversal',
+        entityId: revId,
+        storeId: original.storeId,
+        operation: 'rpc',
+        idempotencyKey: 'rev-$revKey',
+        now: now,
+        payload: {
+          'p_store_id': original.storeId,
+          'p_original_bill_id': original.id,
+          'p_reversal_id': revId,
+          'p_idempotency_key': revKey,
+          'p_reason': noteText,
+          'p_created_at': now.toIso8601String(),
+        },
+      );
+    }
+
+    return (_db.select(
+      _db.bills,
+    )..where((t) => t.id.equals(revId))).getSingle();
+  }
+
   /// Creates a reversal bill instead of silently deleting the original.
-  Future<SavedBillResult> reverseBill(int originalBillId, {String? reason}) {
+  Future<SavedBillResult> reverseBill(String originalBillId, {String? reason}) {
     return _db.transaction(() async {
       final original = await (_db.select(
         _db.bills,
@@ -624,98 +1233,10 @@ class ShopRepository {
         );
       }
 
-      final originalItems = await (_db.select(
-        _db.billItems,
-      )..where((t) => t.billId.equals(originalBillId))).get();
-
-      final revKey = 'reversal-${original.idempotencyKey}';
-      final revId = await _db
-          .into(_db.bills)
-          .insert(
-            BillsCompanion.insert(
-              storeId: Value(original.storeId),
-              idempotencyKey: revKey,
-              billNumber: 'R-${original.billNumber}',
-              status: const Value('reversal'),
-              reversesBillId: Value(original.id),
-              paymentMode: original.paymentMode,
-              customerId: Value(original.customerId),
-              totalPaise: -original.totalPaise,
-              cashReceivedPaise: Value(-original.cashReceivedPaise),
-              changePaise: Value(-original.changePaise),
-              notes: Value(reason ?? 'Reversal of ${original.billNumber}'),
-              isDemo: Value(original.isDemo),
-              createdAt: DateTime.now(),
-            ),
-          );
-
-      for (final item in originalItems) {
-        await _db
-            .into(_db.billItems)
-            .insert(
-              BillItemsCompanion.insert(
-                billId: revId,
-                productId: Value(item.productId),
-                productNameSnapshot: item.productNameSnapshot,
-                unitKey: item.unitKey,
-                baseQuantity: -item.baseQuantity,
-                unitPricePaiseSnapshot: item.unitPricePaiseSnapshot,
-                costPricePaiseSnapshot: Value(item.costPricePaiseSnapshot),
-                lineTotalPaise: -item.lineTotalPaise,
-              ),
-            );
-        if (item.productId != null) {
-          final product = await (_db.select(
-            _db.products,
-          )..where((t) => t.id.equals(item.productId!))).getSingleOrNull();
-          if (product != null) {
-            await (_db.update(
-              _db.products,
-            )..where((t) => t.id.equals(product.id))).write(
-              ProductsCompanion(
-                stockBaseQty: Value(product.stockBaseQty + item.baseQuantity),
-              ),
-            );
-          }
-        }
-      }
-
-      if (original.paymentMode == 'udhaar' && original.customerId != null) {
-        final customer = await (_db.select(
-          _db.customers,
-        )..where((t) => t.id.equals(original.customerId!))).getSingle();
-        await (_db.update(
-          _db.customers,
-        )..where((t) => t.id.equals(customer.id))).write(
-          CustomersCompanion(
-            balanceDuePaise: Value(
-              customer.balanceDuePaise - original.totalPaise,
-            ),
-          ),
-        );
-        await _db
-            .into(_db.khataEntries)
-            .insert(
-              KhataEntriesCompanion.insert(
-                storeId: Value(original.storeId),
-                idempotencyKey: 'khata-$revKey',
-                customerId: customer.id,
-                billId: Value(revId),
-                entryType: 'reversal',
-                amountDeltaPaise: -original.totalPaise,
-                note: Value('Reversal of ${original.billNumber}'),
-                isDemo: Value(original.isDemo),
-                createdAt: DateTime.now(),
-              ),
-            );
-      }
-
-      final revBill = await (_db.select(
-        _db.bills,
-      )..where((t) => t.id.equals(revId))).getSingle();
+      final revBill = await _reverseInsideTxn(original, reason);
       final revItems = await (_db.select(
         _db.billItems,
-      )..where((t) => t.billId.equals(revId))).get();
+      )..where((t) => t.billId.equals(revBill.id))).get();
       return SavedBillResult(
         bill: revBill,
         items: revItems,
@@ -724,17 +1245,18 @@ class ShopRepository {
     });
   }
 
-  Stream<List<Bill>> watchRecentBills({int? storeId, int limit = 30}) {
+  Stream<List<Bill>> watchRecentBills({String? storeId, int limit = 30}) {
     final query = _db.select(_db.bills)
+      ..where((t) => t.deletedAt.isNull())
       ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
       ..limit(limit);
-    if (storeId != null) {
+    if (storeId != null && storeId.isNotEmpty) {
       query.where((t) => t.storeId.equals(storeId));
     }
     return query.watch();
   }
 
-  Future<SavedBillResult?> getBillWithItems(int billId) async {
+  Future<SavedBillResult?> getBillWithItems(String billId) async {
     final bill = await (_db.select(
       _db.bills,
     )..where((t) => t.id.equals(billId))).getSingleOrNull();
@@ -746,13 +1268,14 @@ class ShopRepository {
   }
 
   Stream<List<BillWithItems>> watchBillsWithItems({
-    int? storeId,
+    String? storeId,
     int limit = 50,
   }) {
     final query = _db.select(_db.bills)
+      ..where((t) => t.deletedAt.isNull())
       ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
       ..limit(limit);
-    if (storeId != null) {
+    if (storeId != null && storeId.isNotEmpty) {
       query.where((t) => t.storeId.equals(storeId));
     }
     return query.watch().asyncMap((bills) async {
@@ -767,10 +1290,11 @@ class ShopRepository {
     });
   }
 
-  Stream<Set<int>> watchReversedBillIds({int? storeId}) {
+  Stream<Set<String>> watchReversedBillIds({String? storeId}) {
     final query = _db.select(_db.bills)
-      ..where((t) => t.reversesBillId.isNotNull());
-    if (storeId != null) {
+      ..where((t) => t.reversesBillId.isNotNull())
+      ..where((t) => t.deletedAt.isNull());
+    if (storeId != null && storeId.isNotEmpty) {
       query.where((t) => t.storeId.equals(storeId));
     }
     return query.watch().map(
@@ -779,10 +1303,10 @@ class ShopRepository {
   }
 
   Future<SavedBillResult> replaceBill({
-    required int originalBillId,
+    required String originalBillId,
     required List<BillItemInput> items,
     required String paymentMode,
-    int? customerId,
+    String? customerId,
     int cashReceivedPaise = 0,
     String? notes,
   }) async {
@@ -804,96 +1328,12 @@ class ShopRepository {
         throw const ValidationError('Cannot edit a reversal entry');
       }
 
-      final existingRev =
-          await (_db.select(_db.bills)
-                ..where((t) => t.reversesBillId.equals(originalBillId)))
-              .getSingleOrNull();
-      if (existingRev == null) {
-        final originalItems = await (_db.select(
-          _db.billItems,
-        )..where((t) => t.billId.equals(originalBillId))).get();
-        final revKey = 'reversal-${original.idempotencyKey}';
-        final revId = await _db
-            .into(_db.bills)
-            .insert(
-              BillsCompanion.insert(
-                storeId: Value(original.storeId),
-                idempotencyKey: revKey,
-                billNumber: 'R-${original.billNumber}',
-                status: const Value('reversal'),
-                reversesBillId: Value(original.id),
-                paymentMode: original.paymentMode,
-                customerId: Value(original.customerId),
-                totalPaise: -original.totalPaise,
-                cashReceivedPaise: Value(-original.cashReceivedPaise),
-                changePaise: Value(-original.changePaise),
-                notes: Value('Edited ${original.billNumber}'),
-                isDemo: Value(original.isDemo),
-                createdAt: DateTime.now(),
-              ),
-            );
-        for (final item in originalItems) {
-          await _db
-              .into(_db.billItems)
-              .insert(
-                BillItemsCompanion.insert(
-                  billId: revId,
-                  productId: Value(item.productId),
-                  productNameSnapshot: item.productNameSnapshot,
-                  unitKey: item.unitKey,
-                  baseQuantity: -item.baseQuantity,
-                  unitPricePaiseSnapshot: item.unitPricePaiseSnapshot,
-                  costPricePaiseSnapshot: Value(item.costPricePaiseSnapshot),
-                  lineTotalPaise: -item.lineTotalPaise,
-                ),
-              );
-          if (item.productId != null) {
-            final prod = await (_db.select(
-              _db.products,
-            )..where((t) => t.id.equals(item.productId!))).getSingleOrNull();
-            if (prod != null) {
-              await (_db.update(
-                _db.products,
-              )..where((t) => t.id.equals(prod.id))).write(
-                ProductsCompanion(
-                  stockBaseQty: Value(prod.stockBaseQty + item.baseQuantity),
-                ),
-              );
-            }
-          }
-        }
-        if (original.paymentMode == 'udhaar' && original.customerId != null) {
-          final cust = await (_db.select(
-            _db.customers,
-          )..where((t) => t.id.equals(original.customerId!))).getSingle();
-          await (_db.update(
-            _db.customers,
-          )..where((t) => t.id.equals(cust.id))).write(
-            CustomersCompanion(
-              balanceDuePaise: Value(
-                cust.balanceDuePaise - original.totalPaise,
-              ),
-            ),
-          );
-          await _db
-              .into(_db.khataEntries)
-              .insert(
-                KhataEntriesCompanion.insert(
-                  storeId: Value(original.storeId),
-                  idempotencyKey: 'khata-$revKey',
-                  customerId: cust.id,
-                  billId: Value(revId),
-                  entryType: 'reversal',
-                  amountDeltaPaise: -original.totalPaise,
-                  note: Value('Edited ${original.billNumber}'),
-                  isDemo: Value(original.isDemo),
-                  createdAt: DateTime.now(),
-                ),
-              );
-        }
-      }
+      await _reverseInsideTxn(original, 'Edited ${original.billNumber}');
 
+      final now = _nowUtc();
       final newKey = _uuid.v4();
+      final newBillId = _uuid.v4();
+      final newBillNumber = '${original.billNumber}-E';
       var totalPaise = 0;
       for (final item in items) {
         totalPaise += item.lineTotalPaise;
@@ -904,13 +1344,15 @@ class ShopRepository {
       final change = received > 0
           ? computeChangePaise(totalPaise: totalPaise, receivedPaise: received)
           : 0;
-      final newBillId = await _db
+
+      await _db
           .into(_db.bills)
           .insert(
             BillsCompanion.insert(
-              storeId: Value(original.storeId),
+              id: newBillId,
+              storeId: original.storeId,
               idempotencyKey: newKey,
-              billNumber: '${original.billNumber}-E',
+              billNumber: newBillNumber,
               status: const Value('completed'),
               paymentMode: paymentMode,
               customerId: Value(customerId),
@@ -919,10 +1361,17 @@ class ShopRepository {
               changePaise: Value(change),
               notes: Value(notes ?? 'Updated from ${original.billNumber}'),
               isDemo: Value(original.isDemo),
-              createdAt: DateTime.now(),
+              createdAt: now,
+              updatedAt: now,
             ),
           );
+
+      final rpcItems = <Map<String, Object?>>[];
+      var idx = 0;
       for (final item in items) {
+        idx += 1;
+        final itemId = _uuid.v4();
+        final movId = _uuid.v4();
         int? costSnapshot = item.costPricePaise;
         if (item.productId != null) {
           final prod = await (_db.select(
@@ -935,14 +1384,33 @@ class ShopRepository {
             )..where((t) => t.id.equals(prod.id))).write(
               ProductsCompanion(
                 stockBaseQty: Value(prod.stockBaseQty - item.baseQuantity),
+                updatedAt: Value(now),
               ),
             );
+            await _db
+                .into(_db.stockMovements)
+                .insert(
+                  StockMovementsCompanion.insert(
+                    id: movId,
+                    storeId: original.storeId,
+                    productId: prod.id,
+                    idempotencyKey: '$newKey-sm-$idx',
+                    reason: 'sale',
+                    deltaBaseQty: -item.baseQuantity,
+                    refBillId: Value(newBillId),
+                    createdAt: now,
+                    updatedAt: now,
+                  ),
+                );
           }
         }
+        final lineTotal = item.lineTotalPaise;
         await _db
             .into(_db.billItems)
             .insert(
               BillItemsCompanion.insert(
+                id: itemId,
+                storeId: original.storeId,
                 billId: newBillId,
                 productId: Value(item.productId),
                 productNameSnapshot: item.productName,
@@ -950,10 +1418,24 @@ class ShopRepository {
                 baseQuantity: item.baseQuantity,
                 unitPricePaiseSnapshot: item.unitPricePaise,
                 costPricePaiseSnapshot: Value(costSnapshot),
-                lineTotalPaise: item.lineTotalPaise,
+                lineTotalPaise: lineTotal,
+                createdAt: now,
+                updatedAt: now,
               ),
             );
+        rpcItems.add({
+          'id': itemId,
+          'stock_movement_id': movId,
+          'product_id': item.productId,
+          'product_name_snapshot': item.productName,
+          'unit_key': item.unit.key,
+          'base_quantity': item.baseQuantity,
+          'unit_price_paise_snapshot': item.unitPricePaise,
+          'cost_price_paise_snapshot': costSnapshot,
+          'line_total_paise': lineTotal,
+        });
       }
+
       if (paymentMode == 'udhaar' && customerId != null) {
         final cust = await (_db.select(
           _db.customers,
@@ -963,23 +1445,52 @@ class ShopRepository {
         )..where((t) => t.id.equals(cust.id))).write(
           CustomersCompanion(
             balanceDuePaise: Value(cust.balanceDuePaise + totalPaise),
+            updatedAt: Value(now),
           ),
         );
         await _db
             .into(_db.khataEntries)
             .insert(
               KhataEntriesCompanion.insert(
-                storeId: Value(original.storeId),
+                id: _uuid.v4(),
+                storeId: original.storeId,
                 idempotencyKey: 'bill-udhaar-$newKey',
                 customerId: customerId,
                 billId: Value(newBillId),
                 entryType: 'udhaar',
                 amountDeltaPaise: totalPaise,
-                note: Value('Bill ${original.billNumber}-E'),
+                note: Value('Bill $newBillNumber'),
                 isDemo: Value(original.isDemo),
-                createdAt: DateTime.now(),
+                createdAt: now,
+                updatedAt: now,
               ),
             );
+      }
+
+      if (!original.isDemo) {
+        await _enqueueOutbox(
+          entityType: 'bill',
+          entityId: newBillId,
+          storeId: original.storeId,
+          operation: 'rpc',
+          idempotencyKey: 'bill-$newKey',
+          now: now,
+          payload: {
+            'p_bill_id': newBillId,
+            'p_store_id': original.storeId,
+            'p_idempotency_key': newKey,
+            'p_bill_number': newBillNumber,
+            'p_payment_mode': paymentMode,
+            'p_customer_id': customerId,
+            'p_total_paise': totalPaise,
+            'p_cash_received_paise': received,
+            'p_change_paise': change,
+            'p_notes': notes ?? 'Updated from ${original.billNumber}',
+            'p_is_demo': original.isDemo,
+            'p_created_at': now.toIso8601String(),
+            'p_items': rpcItems,
+          },
+        );
       }
 
       final updated = await (_db.select(
@@ -998,38 +1509,39 @@ class ShopRepository {
 
   // --- Khata / Customers ---
 
-  Stream<List<Customer>> watchCustomers({int? storeId}) {
+  Stream<List<Customer>> watchCustomers({String? storeId}) {
     final query = _db.select(_db.customers)
+      ..where((t) => t.deletedAt.isNull())
       ..orderBy([
         (t) => OrderingTerm.desc(t.balanceDuePaise),
         (t) => OrderingTerm.asc(t.name),
       ]);
-    if (storeId != null) {
+    if (storeId != null && storeId.isNotEmpty) {
       query.where((t) => t.storeId.equals(storeId));
     }
     return query.watch();
   }
 
-  Future<List<Customer>> getCustomers({int? storeId}) async {
+  Future<List<Customer>> getCustomers({String? storeId}) async {
     final sid = await _resolveStoreId(storeId);
     return (_db.select(_db.customers)
           ..where((t) => t.storeId.equals(sid))
+          ..where((t) => t.deletedAt.isNull())
           ..orderBy([(t) => OrderingTerm.asc(t.name)]))
         .get();
   }
 
-  Stream<Customer?> watchCustomer(int customerId) {
+  Stream<Customer?> watchCustomer(String customerId) {
     return (_db.select(
       _db.customers,
     )..where((t) => t.id.equals(customerId))).watchSingleOrNull();
   }
 
-  /// Fuzzy-matches existing customers in the active store before creating one,
-  /// preventing duplicates like "Ramesh" alongside "Ramesh Patel".
   Future<Customer> findOrCreateCustomer({
-    int? storeId,
+    String? storeId,
     required String name,
     String? phone,
+    bool isDemo = false,
   }) async {
     final sid = await _resolveStoreId(storeId);
     final existingList = await getCustomers(storeId: sid);
@@ -1039,42 +1551,81 @@ class ShopRepository {
       termsOf: (c) => [c.name],
     );
     if (matches.isNotEmpty) return matches.first;
-    return createCustomer(storeId: sid, name: name, phone: phone);
+    return createCustomer(
+      storeId: sid,
+      name: name,
+      phone: phone,
+      isDemo: isDemo,
+    );
   }
 
   Future<Customer> createCustomer({
-    int? storeId,
+    String? storeId,
     required String name,
     String? phone,
+    bool isDemo = false,
   }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
       throw const ValidationError('Customer name is required', field: 'name');
     }
     final sid = await _resolveStoreId(storeId);
-    final existing =
-        await (_db.select(_db.customers)
-              ..where((t) => t.storeId.equals(sid))
-              ..where((t) => t.name.equals(trimmed)))
-            .getSingleOrNull();
-    if (existing != null) return existing;
-    final id = await _db
-        .into(_db.customers)
-        .insert(
-          CustomersCompanion.insert(
-            storeId: Value(sid),
-            name: trimmed,
-            phone: Value(phone?.trim().isEmpty == true ? null : phone?.trim()),
-            isDemo: const Value(false),
-          ),
+    final cleanPhone = phone?.trim().isEmpty == true ? null : phone?.trim();
+    final now = _nowUtc();
+
+    return _db.transaction(() async {
+      final existing =
+          await (_db.select(_db.customers)
+                ..where((t) => t.storeId.equals(sid))
+                ..where((t) => t.name.equals(trimmed))
+                ..where((t) => t.deletedAt.isNull()))
+              .getSingleOrNull();
+      if (existing != null) return existing;
+
+      final id = _uuid.v4();
+      final idemKey = _uuid.v4();
+      await _db
+          .into(_db.customers)
+          .insert(
+            CustomersCompanion.insert(
+              id: id,
+              storeId: sid,
+              idempotencyKey: idemKey,
+              name: trimmed,
+              phone: Value(cleanPhone),
+              isDemo: Value(isDemo),
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+      if (!isDemo) {
+        await _enqueueOutbox(
+          entityType: 'customer',
+          entityId: id,
+          storeId: sid,
+          operation: 'upsert',
+          idempotencyKey: 'cust-$idemKey',
+          now: now,
+          payload: {
+            'id': id,
+            'store_id': sid,
+            'idempotency_key': idemKey,
+            'name': trimmed,
+            'phone': cleanPhone,
+            'is_demo': isDemo,
+            'created_at': now.toIso8601String(),
+            'updated_at': now.toIso8601String(),
+          },
         );
-    return (_db.select(
-      _db.customers,
-    )..where((t) => t.id.equals(id))).getSingle();
+      }
+      return (_db.select(
+        _db.customers,
+      )..where((t) => t.id.equals(id))).getSingle();
+    });
   }
 
   Future<void> recordKhataEntry({
-    required int customerId,
+    required String customerId,
     required String entryType,
     required int amountPaise,
     String? note,
@@ -1085,6 +1636,9 @@ class ShopRepository {
     }
     final delta = entryType == 'payment' ? -amountPaise : amountPaise;
     final key = idempotencyKey ?? _uuid.v4();
+    final cleanNote = note?.trim().isEmpty == true ? null : note?.trim();
+    final now = _nowUtc();
+
     await _db.transaction(() async {
       final exists = await (_db.select(
         _db.khataEntries,
@@ -1094,53 +1648,82 @@ class ShopRepository {
       final customer = await (_db.select(
         _db.customers,
       )..where((t) => t.id.equals(customerId))).getSingle();
+      final entryId = _uuid.v4();
+
       await (_db.update(
         _db.customers,
       )..where((t) => t.id.equals(customerId))).write(
         CustomersCompanion(
           balanceDuePaise: Value(customer.balanceDuePaise + delta),
+          updatedAt: Value(now),
         ),
       );
       await _db
           .into(_db.khataEntries)
           .insert(
             KhataEntriesCompanion.insert(
-              storeId: Value(customer.storeId),
+              id: entryId,
+              storeId: customer.storeId,
               idempotencyKey: key,
               customerId: customerId,
               entryType: entryType,
               amountDeltaPaise: delta,
-              note: Value(note?.trim().isEmpty == true ? null : note?.trim()),
-              isDemo: const Value(false),
-              createdAt: DateTime.now(),
+              note: Value(cleanNote),
+              isDemo: Value(customer.isDemo),
+              createdAt: now,
+              updatedAt: now,
             ),
           );
+      if (!customer.isDemo) {
+        await _enqueueOutbox(
+          entityType: 'khata_entry',
+          entityId: entryId,
+          storeId: customer.storeId,
+          operation: 'rpc',
+          idempotencyKey: 'khata-$key',
+          now: now,
+          payload: {
+            'p_entry_id': entryId,
+            'p_store_id': customer.storeId,
+            'p_idempotency_key': key,
+            'p_customer_id': customerId,
+            'p_entry_type': entryType,
+            'p_amount_delta_paise': delta,
+            'p_note': cleanNote,
+            'p_is_demo': customer.isDemo,
+            'p_created_at': now.toIso8601String(),
+          },
+        );
+      }
     });
   }
 
-  Stream<List<KhataEntry>> watchKhataEntriesForCustomer(int customerId) {
+  Stream<List<KhataEntry>> watchKhataEntriesForCustomer(String customerId) {
     return (_db.select(_db.khataEntries)
           ..where((t) => t.customerId.equals(customerId))
+          ..where((t) => t.deletedAt.isNull())
           ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
         .watch();
   }
 
   // --- Expenses ---
 
-  Stream<List<Expense>> watchExpenses({int? storeId}) {
+  Stream<List<Expense>> watchExpenses({String? storeId}) {
     final query = _db.select(_db.expenses)
+      ..where((t) => t.deletedAt.isNull())
       ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]);
-    if (storeId != null) {
+    if (storeId != null && storeId.isNotEmpty) {
       query.where((t) => t.storeId.equals(storeId));
     }
     return query.watch();
   }
 
   Future<Expense> addExpense({
-    int? storeId,
+    String? storeId,
     required String title,
     required int amountPaise,
     String category = 'Shop',
+    bool isDemo = false,
   }) async {
     if (title.trim().isEmpty) {
       throw const ValidationError('Expense title is required', field: 'title');
@@ -1152,40 +1735,120 @@ class ShopRepository {
       );
     }
     final sid = await _resolveStoreId(storeId);
-    final id = await _db
-        .into(_db.expenses)
-        .insert(
-          ExpensesCompanion.insert(
-            storeId: Value(sid),
-            title: title.trim(),
-            category: Value(category),
-            amountPaise: amountPaise,
-            isDemo: const Value(false),
-            createdAt: DateTime.now(),
-          ),
+    final now = _nowUtc();
+    final id = _uuid.v4();
+    final idemKey = _uuid.v4();
+    final cleanTitle = title.trim();
+
+    return _db.transaction(() async {
+      await _db
+          .into(_db.expenses)
+          .insert(
+            ExpensesCompanion.insert(
+              id: id,
+              storeId: sid,
+              idempotencyKey: idemKey,
+              title: cleanTitle,
+              category: Value(category),
+              amountPaise: amountPaise,
+              isDemo: Value(isDemo),
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+      if (!isDemo) {
+        await _enqueueOutbox(
+          entityType: 'expense',
+          entityId: id,
+          storeId: sid,
+          operation: 'upsert',
+          idempotencyKey: 'exp-$idemKey',
+          now: now,
+          payload: {
+            'id': id,
+            'store_id': sid,
+            'idempotency_key': idemKey,
+            'title': cleanTitle,
+            'category': category,
+            'amount_paise': amountPaise,
+            'is_demo': isDemo,
+            'created_at': now.toIso8601String(),
+            'updated_at': now.toIso8601String(),
+          },
         );
+      }
+      return (_db.select(
+        _db.expenses,
+      )..where((t) => t.id.equals(id))).getSingle();
+    });
+  }
+
+  // --- Outbox & Sync Helpers ---
+
+  Stream<int> watchPendingOutboxCount() {
     return (_db.select(
-      _db.expenses,
-    )..where((t) => t.id.equals(id))).getSingle();
+      _db.outbox,
+    )..where((t) => t.syncedAt.isNull())).watch().map((rows) => rows.length);
+  }
+
+  Future<List<OutboxData>> getPendingOutbox({int limit = 50}) {
+    return (_db.select(_db.outbox)
+          ..where((t) => t.syncedAt.isNull())
+          ..orderBy([(t) => OrderingTerm.asc(t.createdAt)])
+          ..limit(limit))
+        .get();
+  }
+
+  Future<void> markOutboxSynced(String outboxId) async {
+    await (_db.update(_db.outbox)..where((t) => t.id.equals(outboxId))).write(
+      OutboxCompanion(syncedAt: Value(_nowUtc()), lastError: const Value(null)),
+    );
+  }
+
+  Future<void> recordOutboxFailure(String outboxId, String error) async {
+    final row = await (_db.select(
+      _db.outbox,
+    )..where((t) => t.id.equals(outboxId))).getSingleOrNull();
+    if (row == null) return;
+    await (_db.update(_db.outbox)..where((t) => t.id.equals(outboxId))).write(
+      OutboxCompanion(
+        retryCount: Value(row.retryCount + 1),
+        lastError: Value(error),
+      ),
+    );
+  }
+
+  Future<void> pruneSyncedOutbox({Duration maxAge = const Duration(days: 7)}) {
+    final cutoff = _nowUtc().subtract(maxAge);
+    return (_db.delete(_db.outbox)
+          ..where((t) => t.syncedAt.isNotNull())
+          ..where((t) => t.syncedAt.isSmallerThanValue(cutoff)))
+        .go();
   }
 
   // --- Hisaab ---
 
-  Future<DailyHisaab> getDailyHisaab({int? storeId, DateTime? day}) async {
+  Future<DailyHisaab> getDailyHisaab({String? storeId, DateTime? day}) async {
     final sid = await _resolveStoreId(storeId);
-    final target = day ?? DateTime.now();
-    final start = DateTime(target.year, target.month, target.day);
+    final localTarget = (day ?? DateTime.now()).toLocal();
+    final start = DateTime(
+      localTarget.year,
+      localTarget.month,
+      localTarget.day,
+    ).toUtc();
     final end = start.add(const Duration(days: 1));
 
     final bills =
         await (_db.select(_db.bills)
               ..where((t) => t.storeId.equals(sid))
+              ..where((t) => t.deletedAt.isNull())
               ..where((t) => t.createdAt.isBiggerOrEqualValue(start))
               ..where((t) => t.createdAt.isSmallerThanValue(end)))
             .get();
     final expenses =
         await (_db.select(_db.expenses)
               ..where((t) => t.storeId.equals(sid))
+              ..where((t) => t.deletedAt.isNull())
               ..where((t) => t.createdAt.isBiggerOrEqualValue(start))
               ..where((t) => t.createdAt.isSmallerThanValue(end)))
             .get();

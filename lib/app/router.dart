@@ -116,8 +116,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/saved/:billId',
         builder: (context, state) {
-          final billId =
-              int.tryParse(state.pathParameters['billId'] ?? '') ?? 0;
+          final billId = state.pathParameters['billId'] ?? '';
           return SavedBillScreen(billId: billId);
         },
       ),
@@ -128,8 +127,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/bills/:billId',
         builder: (context, state) {
-          final billId =
-              int.tryParse(state.pathParameters['billId'] ?? '') ?? 0;
+          final billId = state.pathParameters['billId'] ?? '';
           return EditBillScreen(billId: billId);
         },
       ),
@@ -144,8 +142,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/khata/:customerId',
         builder: (context, state) {
-          final customerId =
-              int.tryParse(state.pathParameters['customerId'] ?? '') ?? 0;
+          final customerId = state.pathParameters['customerId'] ?? '';
           return CustomerLedgerScreen(customerId: customerId);
         },
       ),

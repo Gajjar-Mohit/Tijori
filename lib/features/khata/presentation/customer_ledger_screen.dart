@@ -16,7 +16,7 @@ import '../../../shared/widgets/bill_row.dart';
 class CustomerLedgerScreen extends ConsumerStatefulWidget {
   const CustomerLedgerScreen({super.key, required this.customerId});
 
-  final int customerId;
+  final String customerId;
 
   @override
   ConsumerState<CustomerLedgerScreen> createState() =>

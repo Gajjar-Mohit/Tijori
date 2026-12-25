@@ -16,7 +16,7 @@ import '../../../shared/widgets/voice_dial.dart';
 class SavedBillScreen extends ConsumerWidget {
   const SavedBillScreen({super.key, required this.billId});
 
-  final int billId;
+  final String billId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

@@ -42,7 +42,7 @@ class ProductChoice {
     this.costPricePaise,
   });
 
-  final int productId;
+  final String productId;
   final String name;
   final MeasureUnit unit;
   final int sellingPricePaise;
@@ -63,7 +63,7 @@ class DraftBillLine {
   });
 
   final String lineId;
-  final int? productId;
+  final String? productId;
   final String name;
   final MeasureUnit unit;
   final int baseQuantity;
@@ -85,7 +85,7 @@ class DraftBillLine {
   }
 
   DraftBillLine copyWith({
-    int? productId,
+    String? productId,
     String? name,
     MeasureUnit? unit,
     int? baseQuantity,
@@ -134,7 +134,7 @@ class BillDraft {
   final List<DraftBillLine> lines;
   final PaymentMode paymentMode;
   final int cashReceivedPaise;
-  final int? customerId;
+  final String? customerId;
   final String? customerName;
   final String lastTranscript;
 
@@ -162,7 +162,7 @@ class BillDraft {
     List<DraftBillLine>? lines,
     PaymentMode? paymentMode,
     int? cashReceivedPaise,
-    int? customerId,
+    String? customerId,
     String? customerName,
     bool clearCustomer = false,
     String? lastTranscript,

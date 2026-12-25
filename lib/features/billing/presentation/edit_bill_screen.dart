@@ -16,7 +16,7 @@ import '../../../l10n/app_localizations.dart';
 class EditBillScreen extends ConsumerStatefulWidget {
   const EditBillScreen({super.key, required this.billId});
 
-  final int billId;
+  final String billId;
 
   @override
   ConsumerState<EditBillScreen> createState() => _EditBillScreenState();
@@ -32,7 +32,7 @@ class _EditableBillLine {
     this.costPricePaise,
   });
 
-  final int? productId;
+  final String? productId;
   final String name;
   final MeasureUnit unit;
   int baseQuantity;
@@ -50,7 +50,7 @@ class _EditableBillLine {
 class _EditBillScreenState extends ConsumerState<EditBillScreen> {
   Bill? _bill;
   String _paymentMode = 'cash';
-  int? _customerId;
+  String? _customerId;
   final List<_EditableBillLine> _lines = [];
   bool _loading = true;
   bool _saving = false;
@@ -301,7 +301,7 @@ class _EditBillScreenState extends ConsumerState<EditBillScreen> {
                         if (_paymentMode == 'udhaar' &&
                             customers.isNotEmpty) ...[
                           const SizedBox(height: TijoriSpacing.sm),
-                          DropdownButtonFormField<int>(
+                          DropdownButtonFormField<String>(
                             initialValue: _customerId ?? customers.first.id,
                             decoration: InputDecoration(
                               labelText: l10n.chooseCustomer,

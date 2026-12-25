@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:uuid/uuid.dart';
 
 import 'app_database.dart';
 
@@ -10,10 +11,31 @@ abstract final class SeedData {
   static const String defaultOwnerName = 'Rameshbhai Patel';
   static const String defaultOwnerPhone = '+91 98765 43210';
 
+  static const _uuid = Uuid();
+
   static Future<void> seedIfEmpty(AppDatabase db) async {
     final existingSettings = await db.select(db.shopSettings).getSingleOrNull();
     if (existingSettings != null) return;
     await resetAndSeed(db, markOnboardingDone: false);
+  }
+
+  /// Clears all user-scoped tables (used on sign-out / account switch so data
+  /// from two accounts never mixes on the same phone).
+  static Future<void> clearAllData(AppDatabase db) async {
+    await db.transaction(() async {
+      await db.delete(db.syncCursors).go();
+      await db.delete(db.outbox).go();
+      await db.delete(db.khataEntries).go();
+      await db.delete(db.stockMovements).go();
+      await db.delete(db.stockEntryItems).go();
+      await db.delete(db.stockEntries).go();
+      await db.delete(db.billItems).go();
+      await db.delete(db.bills).go();
+      await db.delete(db.expenses).go();
+      await db.delete(db.customers).go();
+      await db.delete(db.products).go();
+      await db.delete(db.stores).go();
+    });
   }
 
   /// Clears all tables and loads fresh demo seed data for Store #1 (Kirana).
@@ -22,9 +44,12 @@ abstract final class SeedData {
     bool markOnboardingDone = true,
     bool markAuthenticated = false,
   }) async {
-    final now = DateTime.now();
+    final now = DateTime.now().toUtc();
     await db.transaction(() async {
+      await db.delete(db.syncCursors).go();
+      await db.delete(db.outbox).go();
       await db.delete(db.khataEntries).go();
+      await db.delete(db.stockMovements).go();
       await db.delete(db.stockEntryItems).go();
       await db.delete(db.stockEntries).go();
       await db.delete(db.billItems).go();
@@ -35,15 +60,19 @@ abstract final class SeedData {
       await db.delete(db.stores).go();
       await db.delete(db.shopSettings).go();
 
-      final storeId = await db
+      final storeId = _uuid.v4();
+      await db
           .into(db.stores)
           .insert(
             StoresCompanion.insert(
+              id: storeId,
+              idempotencyKey: 'demo-store-kirana-1',
               name: defaultShopName,
               category: const Value('kirana'),
               area: const Value('Ahmedabad'),
               isDemo: const Value(true),
               createdAt: now,
+              updatedAt: now,
             ),
           );
 
@@ -63,125 +92,160 @@ abstract final class SeedData {
             ),
           );
 
-      final aataId = await db
-          .into(db.products)
-          .insert(
-            ProductsCompanion.insert(
-              storeId: Value(storeId),
-              name: 'Aata',
-              aliases: const Value('atta,wheat,flour,aato,आटा,લોટ'),
-              unitKey: 'weight',
-              sellingPricePaise: 4200,
-              costPricePaise: const Value(3800),
-              stockBaseQty: const Value(38000),
-              lowStockThresholdBaseQty: const Value(5000),
-              isDemo: const Value(true),
-            ),
-          );
-      final toorDalId = await db
-          .into(db.products)
-          .insert(
-            ProductsCompanion.insert(
-              storeId: Value(storeId),
-              name: 'Toor dal',
-              aliases: const Value('toor,dal,daal,tur,arhar,तुअर,दाल,તુવેર'),
-              unitKey: 'weight',
-              sellingPricePaise: 14000,
-              costPricePaise: const Value(12800),
-              stockBaseQty: const Value(24000),
-              lowStockThresholdBaseQty: const Value(5000),
-              isDemo: const Value(true),
-            ),
-          );
-      await db
-          .into(db.products)
-          .insert(
-            ProductsCompanion.insert(
-              storeId: Value(storeId),
-              name: 'Jeera',
-              aliases: const Value('jira,cumin,जीरा,જીરું'),
-              unitKey: 'weight',
-              sellingPricePaise: 36000,
-              costPricePaise: const Value(null),
-              stockBaseQty: const Value(6000),
-              lowStockThresholdBaseQty: const Value(2000),
-              isDemo: const Value(true),
-            ),
-          );
-      final cheeniId = await db
-          .into(db.products)
-          .insert(
-            ProductsCompanion.insert(
-              storeId: Value(storeId),
-              name: 'Cheeni',
-              aliases: const Value('sugar,shakkar,chini,चीनी,ખાંડ'),
-              unitKey: 'weight',
-              sellingPricePaise: 4500,
-              costPricePaise: const Value(4100),
-              stockBaseQty: const Value(4000),
-              lowStockThresholdBaseQty: const Value(5000),
-              isDemo: const Value(true),
-            ),
-          );
-      final telId = await db
-          .into(db.products)
-          .insert(
-            ProductsCompanion.insert(
-              storeId: Value(storeId),
-              name: 'Tel',
-              aliases: const Value('oil,cooking oil,tail,तेल,તેલ'),
-              unitKey: 'volume',
-              sellingPricePaise: 15500,
-              costPricePaise: const Value(14800),
-              stockBaseQty: const Value(3000),
-              lowStockThresholdBaseQty: const Value(5000),
-              isDemo: const Value(true),
-            ),
-          );
-      await db
-          .into(db.products)
-          .insert(
-            ProductsCompanion.insert(
-              storeId: Value(storeId),
-              name: 'Moong dal',
-              aliases: const Value('moong,mung,मूंग,મગ'),
-              unitKey: 'weight',
-              sellingPricePaise: 11000,
-              costPricePaise: const Value(null),
-              stockBaseQty: const Value(18000),
-              lowStockThresholdBaseQty: const Value(5000),
-              isDemo: const Value(true),
-            ),
-          );
+      Future<String> addProduct({
+        required String key,
+        required String name,
+        required String aliases,
+        required String unitKey,
+        required int sellingPaise,
+        int? costPaise,
+        required int stockQty,
+        required int lowThreshold,
+      }) async {
+        final pid = _uuid.v4();
+        await db
+            .into(db.products)
+            .insert(
+              ProductsCompanion.insert(
+                id: pid,
+                storeId: storeId,
+                idempotencyKey: key,
+                name: name,
+                aliases: Value(aliases),
+                unitKey: unitKey,
+                sellingPricePaise: sellingPaise,
+                costPricePaise: Value(costPaise),
+                stockBaseQty: Value(stockQty),
+                lowStockThresholdBaseQty: Value(lowThreshold),
+                isDemo: const Value(true),
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        if (stockQty != 0) {
+          await db
+              .into(db.stockMovements)
+              .insert(
+                StockMovementsCompanion.insert(
+                  id: _uuid.v4(),
+                  storeId: storeId,
+                  productId: pid,
+                  idempotencyKey: 'demo-opening-$key',
+                  reason: 'opening',
+                  deltaBaseQty: stockQty,
+                  createdAt: now,
+                  updatedAt: now,
+                ),
+              );
+        }
+        return pid;
+      }
 
-      final rameshId = await db
+      final aataId = await addProduct(
+        key: 'demo-prod-aata',
+        name: 'Aata',
+        aliases: 'atta,wheat,flour,aato,आटा,લોટ',
+        unitKey: 'weight',
+        sellingPaise: 4200,
+        costPaise: 3800,
+        stockQty: 38000,
+        lowThreshold: 5000,
+      );
+      final toorDalId = await addProduct(
+        key: 'demo-prod-toor-dal',
+        name: 'Toor dal',
+        aliases: 'toor,dal,daal,tur,arhar,तुअर,दाल,તુવેર',
+        unitKey: 'weight',
+        sellingPaise: 14000,
+        costPaise: 12800,
+        stockQty: 24000,
+        lowThreshold: 5000,
+      );
+      await addProduct(
+        key: 'demo-prod-jeera',
+        name: 'Jeera',
+        aliases: 'jira,cumin,जीरा,જીરું',
+        unitKey: 'weight',
+        sellingPaise: 36000,
+        costPaise: null,
+        stockQty: 6000,
+        lowThreshold: 2000,
+      );
+      final cheeniId = await addProduct(
+        key: 'demo-prod-cheeni',
+        name: 'Cheeni',
+        aliases: 'sugar,shakkar,chini,चीनी,ખાંડ',
+        unitKey: 'weight',
+        sellingPaise: 4500,
+        costPaise: 4100,
+        stockQty: 4000,
+        lowThreshold: 5000,
+      );
+      final telId = await addProduct(
+        key: 'demo-prod-tel',
+        name: 'Tel',
+        aliases: 'oil,cooking oil,tail,तेल,તેલ',
+        unitKey: 'volume',
+        sellingPaise: 15500,
+        costPaise: 14800,
+        stockQty: 3000,
+        lowThreshold: 5000,
+      );
+      await addProduct(
+        key: 'demo-prod-moong-dal',
+        name: 'Moong dal',
+        aliases: 'moong,mung,मूंग,મગ',
+        unitKey: 'weight',
+        sellingPaise: 11000,
+        costPaise: null,
+        stockQty: 18000,
+        lowThreshold: 5000,
+      );
+
+      final rameshId = _uuid.v4();
+      final meenaId = _uuid.v4();
+      final iqbalId = _uuid.v4();
+
+      await db
           .into(db.customers)
           .insert(
             CustomersCompanion.insert(
-              storeId: Value(storeId),
+              id: rameshId,
+              storeId: storeId,
+              idempotencyKey: 'demo-cust-ramesh',
               name: 'Ramesh Patel',
               balanceDuePaise: const Value(124000),
               isDemo: const Value(true),
+              createdAt: now,
+              updatedAt: now,
             ),
           );
-      final meenaId = await db
+      await db
           .into(db.customers)
           .insert(
             CustomersCompanion.insert(
-              storeId: Value(storeId),
+              id: meenaId,
+              storeId: storeId,
+              idempotencyKey: 'demo-cust-meena',
               name: 'Meena Shah',
               balanceDuePaise: const Value(56000),
               isDemo: const Value(true),
+              createdAt: now,
+              updatedAt: now,
             ),
           );
-      final iqbalId = await db
+      await db
           .into(db.customers)
           .insert(
             CustomersCompanion.insert(
-              storeId: Value(storeId),
+              id: iqbalId,
+              storeId: storeId,
+              idempotencyKey: 'demo-cust-iqbal',
               name: 'Iqbal bhai',
               balanceDuePaise: const Value(210000),
               isDemo: const Value(true),
+              createdAt: now,
+              updatedAt: now,
             ),
           );
 
@@ -189,7 +253,8 @@ abstract final class SeedData {
           .into(db.khataEntries)
           .insert(
             KhataEntriesCompanion.insert(
-              storeId: Value(storeId),
+              id: _uuid.v4(),
+              storeId: storeId,
               idempotencyKey: 'demo-khata-ramesh',
               customerId: rameshId,
               entryType: 'udhaar',
@@ -197,13 +262,15 @@ abstract final class SeedData {
               note: const Value('Opening balance'),
               isDemo: const Value(true),
               createdAt: now.subtract(const Duration(days: 2)),
+              updatedAt: now.subtract(const Duration(days: 2)),
             ),
           );
       await db
           .into(db.khataEntries)
           .insert(
             KhataEntriesCompanion.insert(
-              storeId: Value(storeId),
+              id: _uuid.v4(),
+              storeId: storeId,
               idempotencyKey: 'demo-khata-meena',
               customerId: meenaId,
               entryType: 'udhaar',
@@ -211,13 +278,15 @@ abstract final class SeedData {
               note: const Value('Opening balance'),
               isDemo: const Value(true),
               createdAt: now.subtract(const Duration(days: 1)),
+              updatedAt: now.subtract(const Duration(days: 1)),
             ),
           );
       await db
           .into(db.khataEntries)
           .insert(
             KhataEntriesCompanion.insert(
-              storeId: Value(storeId),
+              id: _uuid.v4(),
+              storeId: storeId,
               idempotencyKey: 'demo-khata-iqbal',
               customerId: iqbalId,
               entryType: 'udhaar',
@@ -225,14 +294,18 @@ abstract final class SeedData {
               note: const Value('Opening balance'),
               isDemo: const Value(true),
               createdAt: now.subtract(const Duration(hours: 3)),
+              updatedAt: now.subtract(const Duration(hours: 3)),
             ),
           );
 
-      final cashBill = await db
+      final cashBillId = _uuid.v4();
+      final cashTs = now.subtract(const Duration(hours: 4));
+      await db
           .into(db.bills)
           .insert(
             BillsCompanion.insert(
-              storeId: Value(storeId),
+              id: cashBillId,
+              storeId: storeId,
               idempotencyKey: 'demo-bill-cash-1',
               billNumber: 'T-001',
               status: const Value('completed'),
@@ -242,14 +315,17 @@ abstract final class SeedData {
               changePaise: const Value(0),
               notes: const Value('Demo morning cash sales'),
               isDemo: const Value(true),
-              createdAt: now.subtract(const Duration(hours: 4)),
+              createdAt: cashTs,
+              updatedAt: cashTs,
             ),
           );
       await db
           .into(db.billItems)
           .insert(
             BillItemsCompanion.insert(
-              billId: cashBill,
+              id: _uuid.v4(),
+              storeId: storeId,
+              billId: cashBillId,
               productId: Value(toorDalId),
               productNameSnapshot: 'Toor dal',
               unitKey: 'weight',
@@ -257,14 +333,19 @@ abstract final class SeedData {
               unitPricePaiseSnapshot: 14000,
               costPricePaiseSnapshot: const Value(12800),
               lineTotalPaise: 1120000,
+              createdAt: cashTs,
+              updatedAt: cashTs,
             ),
           );
 
-      final upiBill = await db
+      final upiBillId = _uuid.v4();
+      final upiTs = now.subtract(const Duration(hours: 2));
+      await db
           .into(db.bills)
           .insert(
             BillsCompanion.insert(
-              storeId: Value(storeId),
+              id: upiBillId,
+              storeId: storeId,
               idempotencyKey: 'demo-bill-upi-1',
               billNumber: 'T-002',
               status: const Value('completed'),
@@ -272,14 +353,17 @@ abstract final class SeedData {
               totalPaise: 485000,
               notes: const Value('Demo UPI sales'),
               isDemo: const Value(true),
-              createdAt: now.subtract(const Duration(hours: 2)),
+              createdAt: upiTs,
+              updatedAt: upiTs,
             ),
           );
       await db
           .into(db.billItems)
           .insert(
             BillItemsCompanion.insert(
-              billId: upiBill,
+              id: _uuid.v4(),
+              storeId: storeId,
+              billId: upiBillId,
               productId: Value(aataId),
               productNameSnapshot: 'Aata',
               unitKey: 'weight',
@@ -287,13 +371,17 @@ abstract final class SeedData {
               unitPricePaiseSnapshot: 4200,
               costPricePaiseSnapshot: const Value(3800),
               lineTotalPaise: 420000,
+              createdAt: upiTs,
+              updatedAt: upiTs,
             ),
           );
       await db
           .into(db.billItems)
           .insert(
             BillItemsCompanion.insert(
-              billId: upiBill,
+              id: _uuid.v4(),
+              storeId: storeId,
+              billId: upiBillId,
               productId: Value(cheeniId),
               productNameSnapshot: 'Cheeni',
               unitKey: 'weight',
@@ -301,13 +389,17 @@ abstract final class SeedData {
               unitPricePaiseSnapshot: 4500,
               costPricePaiseSnapshot: const Value(4100),
               lineTotalPaise: 45000,
+              createdAt: upiTs,
+              updatedAt: upiTs,
             ),
           );
       await db
           .into(db.billItems)
           .insert(
             BillItemsCompanion.insert(
-              billId: upiBill,
+              id: _uuid.v4(),
+              storeId: storeId,
+              billId: upiBillId,
               productId: Value(telId),
               productNameSnapshot: 'Tel',
               unitKey: 'volume',
@@ -315,14 +407,19 @@ abstract final class SeedData {
               unitPricePaiseSnapshot: 15500,
               costPricePaiseSnapshot: const Value(14800),
               lineTotalPaise: 20000,
+              createdAt: upiTs,
+              updatedAt: upiTs,
             ),
           );
 
-      final udhaarBill = await db
+      final udhaarBillId = _uuid.v4();
+      final udhaarTs = now.subtract(const Duration(hours: 1));
+      await db
           .into(db.bills)
           .insert(
             BillsCompanion.insert(
-              storeId: Value(storeId),
+              id: udhaarBillId,
+              storeId: storeId,
               idempotencyKey: 'demo-bill-udhaar-1',
               billNumber: 'T-003',
               status: const Value('completed'),
@@ -331,14 +428,17 @@ abstract final class SeedData {
               totalPaise: 240000,
               notes: const Value('Demo udhaar sale'),
               isDemo: const Value(true),
-              createdAt: now.subtract(const Duration(hours: 1)),
+              createdAt: udhaarTs,
+              updatedAt: udhaarTs,
             ),
           );
       await db
           .into(db.billItems)
           .insert(
             BillItemsCompanion.insert(
-              billId: udhaarBill,
+              id: _uuid.v4(),
+              storeId: storeId,
+              billId: udhaarBillId,
               productId: Value(toorDalId),
               productNameSnapshot: 'Toor dal',
               unitKey: 'weight',
@@ -346,13 +446,17 @@ abstract final class SeedData {
               unitPricePaiseSnapshot: 14000,
               costPricePaiseSnapshot: const Value(12800),
               lineTotalPaise: 140000,
+              createdAt: udhaarTs,
+              updatedAt: udhaarTs,
             ),
           );
       await db
           .into(db.billItems)
           .insert(
             BillItemsCompanion.insert(
-              billId: udhaarBill,
+              id: _uuid.v4(),
+              storeId: storeId,
+              billId: udhaarBillId,
               productId: Value(telId),
               productNameSnapshot: 'Tel',
               unitKey: 'volume',
@@ -360,6 +464,8 @@ abstract final class SeedData {
               unitPricePaiseSnapshot: 15500,
               costPricePaiseSnapshot: const Value(14800),
               lineTotalPaise: 100000,
+              createdAt: udhaarTs,
+              updatedAt: udhaarTs,
             ),
           );
 
@@ -367,36 +473,45 @@ abstract final class SeedData {
           .into(db.expenses)
           .insert(
             ExpensesCompanion.insert(
-              storeId: Value(storeId),
+              id: _uuid.v4(),
+              storeId: storeId,
+              idempotencyKey: 'demo-exp-tempo',
               title: 'Transport / Tempo',
               category: const Value('Delivery'),
               amountPaise: 75000,
               isDemo: const Value(true),
               createdAt: now.subtract(const Duration(hours: 3)),
+              updatedAt: now.subtract(const Duration(hours: 3)),
             ),
           );
       await db
           .into(db.expenses)
           .insert(
             ExpensesCompanion.insert(
-              storeId: Value(storeId),
+              id: _uuid.v4(),
+              storeId: storeId,
+              idempotencyKey: 'demo-exp-chai',
               title: 'Chai & snacks',
               category: const Value('Shop'),
               amountPaise: 15000,
               isDemo: const Value(true),
               createdAt: now.subtract(const Duration(hours: 2)),
+              updatedAt: now.subtract(const Duration(hours: 2)),
             ),
           );
       await db
           .into(db.expenses)
           .insert(
             ExpensesCompanion.insert(
-              storeId: Value(storeId),
+              id: _uuid.v4(),
+              storeId: storeId,
+              idempotencyKey: 'demo-exp-bags',
               title: 'Carry bags',
               category: const Value('Packaging'),
               amountPaise: 35000,
               isDemo: const Value(true),
               createdAt: now.subtract(const Duration(hours: 1)),
+              updatedAt: now.subtract(const Duration(hours: 1)),
             ),
           );
     });
@@ -405,9 +520,10 @@ abstract final class SeedData {
   /// Optional starter demo items when registering a new store by category.
   static Future<void> seedStarterProductsForStore(
     AppDatabase db, {
-    required int storeId,
+    required String storeId,
     required String category,
   }) async {
+    final now = DateTime.now().toUtc();
     final starters = switch (category) {
       'stationery' => const [
         ('Notebook', 'copy,register,book', 'count', 5000, 3800, 40, 10),
@@ -442,11 +558,15 @@ abstract final class SeedData {
     };
 
     for (final s in starters) {
-      await db
+      final pid = _uuid.v4();
+      final slug = s.$1.toLowerCase().replaceAll(' ', '-');
+      final inserted = await db
           .into(db.products)
           .insert(
             ProductsCompanion.insert(
-              storeId: Value(storeId),
+              id: pid,
+              storeId: storeId,
+              idempotencyKey: 'starter-$storeId-$slug',
               name: s.$1,
               aliases: Value(s.$2),
               unitKey: s.$3,
@@ -455,9 +575,28 @@ abstract final class SeedData {
               stockBaseQty: Value(s.$6),
               lowStockThresholdBaseQty: Value(s.$7),
               isDemo: const Value(true),
+              createdAt: now,
+              updatedAt: now,
             ),
             mode: InsertMode.insertOrIgnore,
           );
+      if (inserted > 0 && s.$6 != 0) {
+        await db
+            .into(db.stockMovements)
+            .insert(
+              StockMovementsCompanion.insert(
+                id: _uuid.v4(),
+                storeId: storeId,
+                productId: pid,
+                idempotencyKey: 'starter-opening-$storeId-$slug',
+                reason: 'opening',
+                deltaBaseQty: s.$6,
+                createdAt: now,
+                updatedAt: now,
+              ),
+              mode: InsertMode.insertOrIgnore,
+            );
+      }
     }
   }
 }
