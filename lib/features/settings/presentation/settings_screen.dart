@@ -1,12 +1,16 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
 import '../../../core/l10n/supported_languages.dart';
+import '../../../data/sync/backup_export.dart';
+import '../../../data/sync/sync_service.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/demo_badge.dart';
+import '../../onboarding/application/auth_controller.dart';
 
 /// Settings screen: shop name, full Indian language selector (saved in Drift),
 /// voice simulation tools, and demo data reset.
@@ -20,6 +24,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final _shopCtrl = TextEditingController();
   bool _loaded = false;
+  bool _syncing = false;
 
   @override
   void dispose() {
@@ -175,6 +180,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SizedBox(height: TijoriSpacing.md),
 
+            // Cloud sync & local backup export
+            _buildSyncAndBackupCard(context, settings),
+            const SizedBox(height: TijoriSpacing.md),
+
             // Voice & photo simulation states (Part 1 Demo)
             Card(
               clipBehavior: Clip.antiAlias,
@@ -272,6 +281,105 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               },
               icon: const Icon(Icons.delete_sweep_outlined),
               label: Text(l10n.resetDemoData),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSyncAndBackupCard(BuildContext context, dynamic settings) {
+    final pendingCount = ref.watch(pendingOutboxCountProvider).value ?? 0;
+    final auth = ref.watch(authControllerProvider);
+    final lastSync = settings?.lastSyncAt as DateTime?;
+    final lastErr = settings?.lastSyncError as String?;
+    final syncLabel = lastSync == null
+        ? 'Not synced yet'
+        : 'Last synced ${DateFormat.MMMd().add_jm().format(lastSync.toLocal())}';
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(TijoriSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('Cloud backup & sync', style: TijoriText.titleMd(context)),
+                Text(
+                  pendingCount == 0 ? 'All synced' : '$pendingCount pending',
+                  style: TijoriText.labelSm(context).copyWith(
+                    color: pendingCount == 0
+                        ? TijoriColors.success
+                        : TijoriColors.tertiary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: TijoriSpacing.xs),
+            Text(
+              auth.isCloudConfigured && auth.currentUser != null
+                  ? syncLabel
+                  : 'Offline mode · Sign in with email to enable cloud backup',
+              style: TijoriText.labelMd(context),
+            ),
+            if (lastErr != null && lastErr.isNotEmpty) ...[
+              const SizedBox(height: TijoriSpacing.xs),
+              Text(
+                lastErr,
+                style: TijoriText.labelSm(context)
+                    .copyWith(color: TijoriColors.danger),
+              ),
+            ],
+            const SizedBox(height: TijoriSpacing.sm),
+            ElevatedButton.icon(
+              onPressed: (_syncing || !auth.isCloudConfigured)
+                  ? null
+                  : () async {
+                      setState(() => _syncing = true);
+                      try {
+                        final res = await ref
+                            .read(syncServiceProvider)
+                            .syncNow();
+                        if (!context.mounted) return;
+                        final msg = res.skipped
+                            ? 'Sign in first to sync'
+                            : (res.ok
+                                  ? 'Synced (${res.pushedCount} up, ${res.pulledCount} down)'
+                                  : (res.errorMessage ?? 'Sync paused'));
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text(msg)));
+                      } finally {
+                        if (mounted) setState(() => _syncing = false);
+                      }
+                    },
+              icon: const Icon(Icons.sync_rounded),
+              label: Text(_syncing ? 'Syncing...' : 'Sync now'),
+            ),
+            const SizedBox(height: TijoriSpacing.sm),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => BackupExporter.shareJsonBackup(
+                      ref.read(appDatabaseProvider),
+                    ),
+                    icon: const Icon(Icons.download_outlined, size: 18),
+                    label: const Text('JSON backup'),
+                  ),
+                ),
+                const SizedBox(width: TijoriSpacing.sm),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => BackupExporter.shareBillsCsv(
+                      ref.read(appDatabaseProvider),
+                    ),
+                    icon: const Icon(Icons.table_chart_outlined, size: 18),
+                    label: const Text('Bills CSV'),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

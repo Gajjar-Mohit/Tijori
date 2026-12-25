@@ -1,13 +1,39 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app/app.dart';
 import 'app/app_providers.dart';
+import 'core/config/secure_session_storage.dart';
+import 'core/config/supabase_config.dart';
+import 'core/logging/logger.dart';
 import 'data/database/app_database.dart';
 import 'data/database/seed_data.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  if (SupabaseConfig.isConfigured && SupabaseConfig.looksSafePublicKey) {
+    try {
+      await Supabase.initialize(
+        url: SupabaseConfig.url,
+        publishableKey: SupabaseConfig.publishableKey,
+        authOptions: FlutterAuthClientOptions(
+          localStorage: SecureSessionStorage(),
+        ),
+      );
+      AppLogger.info('Boot', 'Supabase initialized with secure storage');
+    } catch (e) {
+      AppLogger.warn('Boot', 'Supabase init skipped: $e');
+    }
+  } else if (SupabaseConfig.isConfigured &&
+      !SupabaseConfig.looksSafePublicKey) {
+    AppLogger.warn(
+      'Boot',
+      'Refused unsafe Supabase key on client; running offline-only.',
+    );
+  }
+
   final db = AppDatabase();
   await SeedData.seedIfEmpty(db);
 

@@ -7,6 +7,7 @@ import '../../../app/theme.dart';
 import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/l10n/supported_languages.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../onboarding/application/auth_controller.dart';
 
 /// `[05 Tab]` Profile — Account, multi-store switcher, app language, settings,
 /// and sign out.
@@ -65,7 +66,9 @@ class ProfileScreen extends ConsumerWidget {
                             style: TijoriText.titleMd(context),
                           ),
                           Text(
-                            settings?.ownerPhone ?? '+91 98765 43210',
+                            settings?.ownerEmail ??
+                                settings?.ownerPhone ??
+                                'Offline demo account',
                             style: TijoriText.labelMd(context),
                           ),
                         ],
@@ -179,7 +182,7 @@ class ProfileScreen extends ConsumerWidget {
 
             OutlinedButton.icon(
               onPressed: () async {
-                await ref.read(shopRepositoryProvider).signOut();
+                await ref.read(authControllerProvider).signOut();
                 if (context.mounted) context.go('/auth');
               },
               style: OutlinedButton.styleFrom(

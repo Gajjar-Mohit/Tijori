@@ -1,15 +1,19 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
+import '../../../data/sync/sync_service.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/demo_badge.dart';
 import '../../../shared/widgets/tijori_logo.dart';
+import '../application/auth_controller.dart';
 
-/// `[00.1 Auth]` Phone & Demo OTP sign-in screen.
+/// `[00.1 Auth]` Email OTP sign-in backed by Supabase Auth.
 /// Returning owners with a registered store go straight to `/counter`.
+/// Offline demo bypass is only shown when cloud keys are absent in non-release builds.
 class AuthScreen extends ConsumerStatefulWidget {
   const AuthScreen({super.key});
 
@@ -18,45 +22,97 @@ class AuthScreen extends ConsumerStatefulWidget {
 }
 
 class _AuthScreenState extends ConsumerState<AuthScreen> {
-  final _phoneCtrl = TextEditingController(text: '9876543210');
-  final _otpCtrl = TextEditingController(text: '4821');
+  final _emailCtrl = TextEditingController();
+  final _otpCtrl = TextEditingController();
   bool _otpSent = false;
-  bool _verifying = false;
+  bool _busy = false;
+  String? _error;
 
   @override
   void dispose() {
-    _phoneCtrl.dispose();
+    _emailCtrl.dispose();
     _otpCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _verifyAndRoute() async {
-    if (_verifying) return;
-    setState(() => _verifying = true);
+  Future<void> _sendOtp() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      final repo = ref.read(shopRepositoryProvider);
-      final digits = _phoneCtrl.text.trim();
-      await repo.signIn(phone: '+91 $digits');
-      final stores = await repo.getStores();
+      await ref.read(authControllerProvider).sendEmailOtp(_emailCtrl.text);
       if (!mounted) return;
-      if (stores.isEmpty) {
-        context.go('/store-setup');
-      } else {
-        final settings = await repo.getSettings();
-        if (settings?.activeStoreId == null) {
-          await repo.setActiveStore(stores.first);
-        }
-        if (!mounted) return;
-        context.go('/counter');
-      }
+      setState(() => _otpSent = true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString());
     } finally {
-      if (mounted) setState(() => _verifying = false);
+      if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _verifyOtp() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(authControllerProvider)
+          .verifyEmailOtp(email: _emailCtrl.text, token: _otpCtrl.text);
+      // Restore cloud stores & bills before routing so returning users go
+      // straight to their home counter on a fresh phone.
+      await ref.read(syncServiceProvider).syncNow();
+      await _routeAfterSignIn();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _continueOfflineDemo() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(authControllerProvider)
+          .continueOfflineDemo(email: _emailCtrl.text);
+      await _routeAfterSignIn();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _routeAfterSignIn() async {
+    final repo = ref.read(shopRepositoryProvider);
+    final stores = await repo.getStores();
+    if (!mounted) return;
+    if (stores.isEmpty) {
+      context.go('/store-setup');
+      return;
+    }
+    final settings = await repo.getSettings();
+    if (settings?.activeStoreId == null || settings!.activeStoreId!.isEmpty) {
+      await repo.setActiveStore(stores.first);
+    }
+    if (!mounted) return;
+    context.go('/counter');
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final auth = ref.watch(authControllerProvider);
+    final cloudConfigured = auth.isCloudConfigured;
+    final allowOfflineDemo = !cloudConfigured && !kReleaseMode;
 
     return Scaffold(
       body: SafeArea(
@@ -79,7 +135,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     icon: const Icon(Icons.arrow_back_rounded),
                   ),
                   const TijoriLogo(size: 36, showWordmark: true),
-                  DemoBadge(label: l10n.demo),
+                  if (!cloudConfigured)
+                    DemoBadge(label: l10n.demo)
+                  else
+                    const SizedBox(width: 48),
                 ],
               ),
               Expanded(
@@ -96,7 +155,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       ),
                       const SizedBox(height: TijoriSpacing.sm),
                       Text(
-                        l10n.signInSubtitle,
+                        cloudConfigured
+                            ? 'Enter your email to get a one-time sign-in code. Your shop data stays backed up securely.'
+                            : 'Cloud keys are not set in this build. Use offline demo mode for local testing.',
                         style: TijoriText.body(context)
                             .copyWith(color: TijoriColors.muted),
                       ),
@@ -108,59 +169,31 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Text(
-                                l10n.mobileNumber,
+                                'Email address',
                                 style: TijoriText.labelMd(context),
                               ),
                               const SizedBox(height: TijoriSpacing.sm),
-                              Row(
-                                children: [
-                                  Container(
-                                    height: TijoriSpacing.minTouch,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: TijoriSpacing.md,
-                                    ),
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      color: TijoriColors.neutral,
-                                      borderRadius: TijoriRadius.mdAll,
-                                      border: Border.all(
-                                        color: TijoriColors.border,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      '+91',
-                                      style: TijoriText.titleMd(context),
-                                    ),
-                                  ),
-                                  const SizedBox(width: TijoriSpacing.sm),
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _phoneCtrl,
-                                      keyboardType: TextInputType.phone,
-                                      maxLength: 10,
-                                      style: TijoriText.titleMd(context)
-                                          .copyWith(
-                                            fontFeatures: TijoriText.tabular,
-                                          ),
-                                      decoration: const InputDecoration(
-                                        counterText: '',
-                                        hintText: '9876543210',
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                              TextField(
+                                controller: _emailCtrl,
+                                keyboardType: TextInputType.emailAddress,
+                                autocorrect: false,
+                                enabled: !_busy,
+                                decoration: const InputDecoration(
+                                  prefixIcon: Icon(Icons.mail_outline_rounded),
+                                  hintText: 'owner@yourshop.com',
+                                ),
                               ),
                               const SizedBox(height: TijoriSpacing.md),
-                              if (!_otpSent)
+                              if (cloudConfigured && !_otpSent)
                                 ElevatedButton(
-                                  onPressed: () =>
-                                      setState(() => _otpSent = true),
-                                  child: Text(l10n.sendOtp),
-                                )
-                              else ...[
+                                  onPressed: _busy ? null : _sendOtp,
+                                  child: Text(
+                                    _busy ? 'Sending...' : l10n.sendOtp,
+                                  ),
+                                ),
+                              if (cloudConfigured && _otpSent) ...[
                                 OutlinedButton(
-                                  onPressed: () =>
-                                      setState(() => _otpSent = true),
+                                  onPressed: _busy ? null : _sendOtp,
                                   child: Text(l10n.resendOtp),
                                 ),
                                 const SizedBox(height: TijoriSpacing.md),
@@ -178,7 +211,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                       style: TijoriText.labelMd(context),
                                     ),
                                     Text(
-                                      l10n.otpSentTo,
+                                      'Check inbox',
                                       style: TijoriText.labelSm(
                                         context,
                                       ).copyWith(color: TijoriColors.success),
@@ -189,16 +222,25 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                 TextField(
                                   controller: _otpCtrl,
                                   keyboardType: TextInputType.number,
-                                  maxLength: 4,
+                                  maxLength: 8,
                                   textAlign: TextAlign.center,
                                   style: TijoriText.headlineSm(context)
                                       .copyWith(
-                                        letterSpacing: 8,
+                                        letterSpacing: 6,
                                         fontFeatures: TijoriText.tabular,
                                       ),
                                   decoration: const InputDecoration(
                                     counterText: '',
+                                    hintText: '123456',
                                   ),
+                                ),
+                              ],
+                              if (_error != null) ...[
+                                const SizedBox(height: TijoriSpacing.sm),
+                                Text(
+                                  _error!,
+                                  style: TijoriText.labelMd(context)
+                                      .copyWith(color: TijoriColors.danger),
                                 ),
                               ],
                             ],
@@ -206,12 +248,20 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         ),
                       ),
                       const SizedBox(height: TijoriSpacing.md),
-                      ElevatedButton.icon(
-                        onPressed: _verifying ? null : _verifyAndRoute,
-                        iconAlignment: IconAlignment.end,
-                        icon: const Icon(Icons.arrow_forward_rounded),
-                        label: Text(l10n.verifyAndContinue),
-                      ),
+                      if (cloudConfigured && _otpSent)
+                        ElevatedButton.icon(
+                          onPressed: _busy ? null : _verifyOtp,
+                          iconAlignment: IconAlignment.end,
+                          icon: const Icon(Icons.arrow_forward_rounded),
+                          label: Text(l10n.verifyAndContinue),
+                        ),
+                      if (allowOfflineDemo)
+                        ElevatedButton.icon(
+                          onPressed: _busy ? null : _continueOfflineDemo,
+                          iconAlignment: IconAlignment.end,
+                          icon: const Icon(Icons.arrow_forward_rounded),
+                          label: const Text('Continue offline (demo)'),
+                        ),
                     ],
                   ),
                 ),
