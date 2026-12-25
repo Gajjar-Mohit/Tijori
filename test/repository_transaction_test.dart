@@ -202,7 +202,10 @@ void main() {
     expect(stHisaab.totalSalesPaise, 0);
 
     // Kirana store remains untouched.
-    final kiranaHisaab = await repo.getDailyHisaab(storeId: 1);
+    final kiranaStore = (await repo.getStores()).firstWhere(
+      (s) => s.name == SeedData.defaultShopName,
+    );
+    final kiranaHisaab = await repo.getDailyHisaab(storeId: kiranaStore.id);
     expect(kiranaHisaab.totalSalesPaise, 1845000);
   });
 }

@@ -8,10 +8,12 @@ import 'package:tijori/features/billing/domain/bill_draft.dart';
 void main() {
   final parser = FakeIntentParser();
   final validator = CommandValidator();
+  final now = DateTime.utc(2026, 1, 1);
   final catalog = <Product>[
-    const Product(
-      id: 1,
-      storeId: 1,
+    Product(
+      id: 'p-1',
+      storeId: 's-1',
+      idempotencyKey: 'k-p-1',
       name: 'Aata',
       aliases: 'atta,wheat',
       unitKey: 'weight',
@@ -20,10 +22,13 @@ void main() {
       stockBaseQty: 38000,
       lowStockThresholdBaseQty: 5000,
       isDemo: true,
+      createdAt: now,
+      updatedAt: now,
     ),
-    const Product(
-      id: 2,
-      storeId: 1,
+    Product(
+      id: 'p-2',
+      storeId: 's-1',
+      idempotencyKey: 'k-p-2',
       name: 'Toor dal',
       aliases: 'toor,dal',
       unitKey: 'weight',
@@ -32,10 +37,13 @@ void main() {
       stockBaseQty: 24000,
       lowStockThresholdBaseQty: 5000,
       isDemo: true,
+      createdAt: now,
+      updatedAt: now,
     ),
-    const Product(
-      id: 3,
-      storeId: 1,
+    Product(
+      id: 'p-3',
+      storeId: 's-1',
+      idempotencyKey: 'k-p-3',
       name: 'Jeera',
       aliases: 'cumin',
       unitKey: 'weight',
@@ -44,10 +52,13 @@ void main() {
       stockBaseQty: 6000,
       lowStockThresholdBaseQty: 2000,
       isDemo: true,
+      createdAt: now,
+      updatedAt: now,
     ),
-    const Product(
-      id: 4,
-      storeId: 1,
+    Product(
+      id: 'p-4',
+      storeId: 's-1',
+      idempotencyKey: 'k-p-4',
       name: 'Cheeni',
       aliases: 'sugar',
       unitKey: 'weight',
@@ -56,10 +67,13 @@ void main() {
       stockBaseQty: 4000,
       lowStockThresholdBaseQty: 5000,
       isDemo: true,
+      createdAt: now,
+      updatedAt: now,
     ),
-    const Product(
-      id: 5,
-      storeId: 1,
+    Product(
+      id: 'p-5',
+      storeId: 's-1',
+      idempotencyKey: 'k-p-5',
       name: 'Tel',
       aliases: 'oil',
       unitKey: 'volume',
@@ -68,6 +82,8 @@ void main() {
       stockBaseQty: 3000,
       lowStockThresholdBaseQty: 5000,
       isDemo: true,
+      createdAt: now,
+      updatedAt: now,
     ),
   ];
 

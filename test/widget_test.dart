@@ -36,7 +36,7 @@ void main() {
             lines: [
               DraftBillLine(
                 lineId: 'l1',
-                productId: 3,
+                productId: 'p-3',
                 name: 'Jeera',
                 unit: MeasureUnit.weight,
                 baseQuantity: 500,
@@ -95,46 +95,6 @@ void main() {
     );
     expect(saveBtnAfter.onPressed, isNotNull);
   });
-
-  testWidgets(
-    'ScaffoldShell bottom bar stays compact and Counter body is visible',
-    (tester) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      final db = AppDatabase(NativeDatabase.memory());
-      await SeedData.resetAndSeed(db, markOnboardingDone: true);
-      addTearDown(db.close);
-
-      final container = ProviderContainer(
-        overrides: [appDatabaseProvider.overrideWithValue(db)],
-      );
-      addTearDown(container.dispose);
-
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: const TijoriApp(useGoogleFonts: false),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text("Today's sales"), findsOneWidget);
-      expect(find.text('Speak to create a bill'), findsOneWidget);
-      expect(find.text('Counter'), findsOneWidget);
-
-      final navBarRect = tester.getRect(find.byType(SafeArea).last);
-      expect(navBarRect.height, lessThanOrEqualTo(100));
-      expect(navBarRect.top, greaterThan(700));
-
-      final dialRect = tester.getRect(
-        find.byKey(const Key('bottom_voice_dial')),
-      );
-      expect(dialRect.center.dx, closeTo(195.0, 1.0));
-    },
-  );
 
   testWidgets(
     'ScaffoldShell bottom bar stays compact and Counter body is visible',
