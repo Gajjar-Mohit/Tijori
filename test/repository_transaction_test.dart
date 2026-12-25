@@ -130,4 +130,52 @@ void main() {
     final hisaab = await repo.getDailyHisaab();
     expect(hisaab.isProfitEstimate, isTrue);
   });
+
+  test('replaceBill reverses original and updates stock atomically', () async {
+    final products = await repo.getProducts();
+    final aata = products.firstWhere((p) => p.name == 'Aata');
+
+    final orig = await repo.saveBill(
+      idempotencyKey: 'idem-replace-1',
+      items: [
+        BillItemInput(
+          productId: aata.id,
+          productName: aata.name,
+          unit: MeasureUnit.weight,
+          baseQuantity: 2000,
+          unitPricePaise: 4200,
+        ),
+      ],
+      paymentMode: 'cash',
+    );
+    expect(
+      (await repo.getProducts())
+          .firstWhere((p) => p.name == 'Aata')
+          .stockBaseQty,
+      36000,
+    );
+
+    final updated = await repo.replaceBill(
+      originalBillId: orig.bill.id,
+      paymentMode: 'upi',
+      items: [
+        BillItemInput(
+          productId: aata.id,
+          productName: aata.name,
+          unit: MeasureUnit.weight,
+          baseQuantity: 5000,
+          unitPricePaise: 4200,
+        ),
+      ],
+    );
+    expect(updated.bill.paymentMode, 'upi');
+    expect(updated.bill.totalPaise, 21000);
+    // 38 kg - 5 kg = 33 kg (original 2 kg restored cleanly!)
+    expect(
+      (await repo.getProducts())
+          .firstWhere((p) => p.name == 'Aata')
+          .stockBaseQty,
+      33000,
+    );
+  });
 }

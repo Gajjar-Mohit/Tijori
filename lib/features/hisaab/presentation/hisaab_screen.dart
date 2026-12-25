@@ -198,8 +198,17 @@ class HisaabScreen extends ConsumerWidget {
 
               if (recentBills.isNotEmpty) ...[
                 const SizedBox(height: TijoriSpacing.md),
-                Text(l10n.recentBills, style: TijoriText.titleMd(context)),
-                const SizedBox(height: TijoriSpacing.sm),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(l10n.recentBills, style: TijoriText.titleMd(context)),
+                    TextButton(
+                      onPressed: () => context.push('/bills'),
+                      child: Text(l10n.seeAllBills),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: TijoriSpacing.xs),
                 Card(
                   clipBehavior: Clip.antiAlias,
                   child: Column(
@@ -222,8 +231,9 @@ class HisaabScreen extends ConsumerWidget {
                           amountColor: recentBills[i].status == 'reversal'
                               ? TijoriColors.danger
                               : TijoriColors.primary,
-                          onTap: () =>
-                              context.push('/saved/${recentBills[i].id}'),
+                          onTap: () => recentBills[i].status == 'completed'
+                              ? context.push('/bills/${recentBills[i].id}')
+                              : context.push('/saved/${recentBills[i].id}'),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [

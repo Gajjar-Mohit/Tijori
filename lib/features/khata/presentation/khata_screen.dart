@@ -176,69 +176,72 @@ class KhataScreen extends ConsumerWidget {
                     for (var i = 0; i < customers.length; i++) ...[
                       if (i > 0)
                         const Divider(height: 1, color: TijoriColors.hairline),
-                      Padding(
-                        padding: const EdgeInsets.all(TijoriSpacing.md),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    customers[i].name,
-                                    style: TijoriText.titleMd(context),
-                                  ),
-                                  const SizedBox(height: TijoriSpacing.xs),
-                                  Text(
-                                    customers[i].balanceDuePaise > 0
-                                        ? l10n.dueAmount(
-                                            formatInr(
-                                              customers[i].balanceDuePaise,
-                                            ),
-                                          )
-                                        : l10n.settled,
-                                    style: TijoriText.headlineSm(context)
-                                        .copyWith(
-                                          color:
-                                              customers[i].balanceDuePaise > 0
-                                              ? TijoriColors.danger
-                                              : TijoriColors.success,
-                                          fontFeatures: TijoriText.tabular,
-                                        ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (customers[i].balanceDuePaise > 0) ...[
-                              IconButton.outlined(
-                                tooltip: l10n.recordPayment,
-                                onPressed: () => _recordEntryDialog(
-                                  context,
-                                  ref,
-                                  l10n,
-                                  customer: customers[i],
-                                  entryType: 'payment',
-                                ),
-                                icon: const Icon(
-                                  Icons.payments_outlined,
-                                  color: TijoriColors.success,
-                                ),
-                              ),
-                              const SizedBox(width: TijoriSpacing.xs),
-                              OutlinedButton.icon(
-                                onPressed: () =>
-                                    BillReceiptHelper.shareReminder(
-                                      shopName: shopName,
-                                      customer: customers[i],
+                      InkWell(
+                        onTap: () => context.push('/khata/${customers[i].id}'),
+                        child: Padding(
+                          padding: const EdgeInsets.all(TijoriSpacing.md),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      customers[i].name,
+                                      style: TijoriText.titleMd(context),
                                     ),
-                                icon: const Icon(
-                                  Icons.chat_bubble_outline_rounded,
-                                  size: 18,
+                                    const SizedBox(height: TijoriSpacing.xs),
+                                    Text(
+                                      customers[i].balanceDuePaise > 0
+                                          ? l10n.dueAmount(
+                                              formatInr(
+                                                customers[i].balanceDuePaise,
+                                              ),
+                                            )
+                                          : l10n.settled,
+                                      style: TijoriText.headlineSm(context)
+                                          .copyWith(
+                                            color:
+                                                customers[i].balanceDuePaise > 0
+                                                ? TijoriColors.danger
+                                                : TijoriColors.success,
+                                            fontFeatures: TijoriText.tabular,
+                                          ),
+                                    ),
+                                  ],
                                 ),
-                                label: Text(l10n.remind),
                               ),
+                              if (customers[i].balanceDuePaise > 0) ...[
+                                IconButton.outlined(
+                                  tooltip: l10n.recordPayment,
+                                  onPressed: () => _recordEntryDialog(
+                                    context,
+                                    ref,
+                                    l10n,
+                                    customer: customers[i],
+                                    entryType: 'payment',
+                                  ),
+                                  icon: const Icon(
+                                    Icons.payments_outlined,
+                                    color: TijoriColors.success,
+                                  ),
+                                ),
+                                const SizedBox(width: TijoriSpacing.xs),
+                                OutlinedButton.icon(
+                                  onPressed: () =>
+                                      BillReceiptHelper.shareReminder(
+                                        shopName: shopName,
+                                        customer: customers[i],
+                                      ),
+                                  icon: const Icon(
+                                    Icons.chat_bubble_outline_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(l10n.remind),
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     ],

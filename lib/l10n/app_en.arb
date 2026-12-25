@@ -25,7 +25,9 @@
   "draftBillItems": "Draft bill · {count} items",
   "@draftBillItems": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "speakToCreateBill": "Speak to create a bill",
@@ -49,7 +51,9 @@
   "questionsLeft": "{count} questions left",
   "@questionsLeft": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "noItemsInBill": "No items in this bill yet.",
@@ -64,13 +68,17 @@
   "dueAmount": "Due {amount}",
   "@dueAmount": {
     "placeholders": {
-      "amount": {"type": "String"}
+      "amount": {
+        "type": "String"
+      }
     }
   },
   "addsToKhata": "Adds {amount} to Khata",
   "@addsToKhata": {
     "placeholders": {
-      "amount": {"type": "String"}
+      "amount": {
+        "type": "String"
+      }
     }
   },
   "saving": "Saving...",
@@ -78,13 +86,17 @@
   "editItemTitle": "Edit {name}",
   "@editItemTitle": {
     "placeholders": {
-      "name": {"type": "String"}
+      "name": {
+        "type": "String"
+      }
     }
   },
   "ratePerUnit": "Rate per {unit} (₹)",
   "@ratePerUnit": {
     "placeholders": {
-      "unit": {"type": "String"}
+      "unit": {
+        "type": "String"
+      }
     }
   },
   "vaultLocked": "Vault locked",
@@ -93,17 +105,29 @@
   "savedCashSummary": "{count} items · Cash {cash} · Change {change}",
   "@savedCashSummary": {
     "placeholders": {
-      "count": {"type": "int"},
-      "cash": {"type": "String"},
-      "change": {"type": "String"}
+      "count": {
+        "type": "int"
+      },
+      "cash": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String"
+      }
     }
   },
   "savedModeSummary": "{count} items · {mode} · {billNo}",
   "@savedModeSummary": {
     "placeholders": {
-      "count": {"type": "int"},
-      "mode": {"type": "String"},
-      "billNo": {"type": "String"}
+      "count": {
+        "type": "int"
+      },
+      "mode": {
+        "type": "String"
+      },
+      "billNo": {
+        "type": "String"
+      }
     }
   },
   "sendOnWhatsApp": "Send on WhatsApp",
@@ -119,7 +143,9 @@
   "newBillItems": "New Bill · {count} items",
   "@newBillItems": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "voicePromptHint": "Try saying or tapping below:\n\"3 kilo aata, 4 kilo toor dal, aadha kilo jeera, 2 kilo cheeni, 1 litre tel\"",
@@ -140,13 +166,17 @@
   "itemCount": "{count} items",
   "@itemCount": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "leftQty": "{qty} left",
   "@leftQty": {
     "placeholders": {
-      "qty": {"type": "String"}
+      "qty": {
+        "type": "String"
+      }
     }
   },
   "order": "Order",
@@ -162,20 +192,26 @@
   "sellingPricePerUnit": "Selling price per {unit} (₹)",
   "@sellingPricePerUnit": {
     "placeholders": {
-      "unit": {"type": "String"}
+      "unit": {
+        "type": "String"
+      }
     }
   },
   "costPricePerUnit": "Cost price per {unit} (₹, optional)",
   "@costPricePerUnit": {
     "placeholders": {
-      "unit": {"type": "String"}
+      "unit": {
+        "type": "String"
+      }
     }
   },
   "supplierBillPhoto": "Supplier bill photo",
   "itemsTapToEdit": "{count} items · Tap to edit",
   "@itemsTapToEdit": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "noItemsScanned": "No items scanned yet.",
@@ -186,7 +222,9 @@
   "addedToStockMsg": "Added {count} items to stock.",
   "@addedToStockMsg": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "couldNotReadBillPhoto": "Could not read bill photo.",
@@ -195,7 +233,9 @@
   "customerCount": "{count} customers",
   "@customerCount": {
     "placeholders": {
-      "count": {"type": "int"}
+      "count": {
+        "type": "int"
+      }
     }
   },
   "noCustomersYet": "No customers yet. Add credit to start a khata.",
@@ -227,7 +267,9 @@
   "reverseBillTitle": "Reverse {billNo}?",
   "@reverseBillTitle": {
     "placeholders": {
-      "billNo": {"type": "String"}
+      "billNo": {
+        "type": "String"
+      }
     }
   },
   "reverseBillBody": "This creates a reversal entry, restores stock, and updates khata if needed. Originals are never deleted.",
@@ -270,8 +312,56 @@
   "orChoice": "{a} or {b}?",
   "@orChoice": {
     "placeholders": {
-      "a": {"type": "String"},
-      "b": {"type": "String"}
+      "a": {
+        "type": "String"
+      },
+      "b": {
+        "type": "String"
+      }
     }
-  }
+  },
+  "todaysBills": "Today''s bills",
+  "totalBilledToday": "Total billed today",
+  "all": "All",
+  "noBillsYet": "No bills recorded yet.",
+  "delete": "Delete",
+  "deleteBillTitle": "Delete {billNo}?",
+  "@deleteBillTitle": {
+    "placeholders": {
+      "billNo": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteBillBody": "This creates a reversal entry, restores stock, and updates today''s total.",
+  "yesDelete": "Yes, delete",
+  "billDeleted": "Bill reversed and stock restored.",
+  "paymentMethod": "Payment method",
+  "itemsTapToUpdate": "Items (tap − or + to update)",
+  "updatedTotal": "Updated total",
+  "saveChanges": "Save changes",
+  "billUpdated": "Bill updated.",
+  "orderList": "Order list",
+  "lowStockCount": "{count} low-stock",
+  "@lowStockCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "addItemManually": "Add item manually",
+  "addToList": "Add to list",
+  "speakToAddMore": "Speak to add more items",
+  "orderListReady": "Order list ready to send on WhatsApp",
+  "backToStock": "Back to Stock",
+  "noOrderItems": "No items in order list yet.",
+  "customerLedger": "Customer ledger",
+  "sendReminder": "Send reminder",
+  "history": "History",
+  "noLedgerHistory": "No transactions yet.",
+  "seeAllBills": "See all bills",
+  "reversed": "Reversed",
+  "addCreditPlus": "Add credit (+)",
+  "paymentMinus": "Payment (−)"
 }

@@ -585,4 +585,99 @@ class AppLocalizationsBn extends AppLocalizations {
   String orChoice(String a, String b) {
     return '$a না $b?';
   }
+
+  @override
+  String get todaysBills => 'Today\'s bills';
+
+  @override
+  String get totalBilledToday => 'Total billed today';
+
+  @override
+  String get all => 'All';
+
+  @override
+  String get noBillsYet => 'No bills recorded yet.';
+
+  @override
+  String get delete => 'Delete';
+
+  @override
+  String deleteBillTitle(String billNo) {
+    return 'Delete $billNo?';
+  }
+
+  @override
+  String get deleteBillBody =>
+      'This creates a reversal entry, restores stock, and updates today\'s total.';
+
+  @override
+  String get yesDelete => 'Yes, delete';
+
+  @override
+  String get billDeleted => 'Bill reversed and stock restored.';
+
+  @override
+  String get paymentMethod => 'Payment method';
+
+  @override
+  String get itemsTapToUpdate => 'Items (tap − or + to update)';
+
+  @override
+  String get updatedTotal => 'Updated total';
+
+  @override
+  String get saveChanges => 'Save changes';
+
+  @override
+  String get billUpdated => 'Bill updated.';
+
+  @override
+  String get orderList => 'Order list';
+
+  @override
+  String lowStockCount(int count) {
+    return '$count low-stock';
+  }
+
+  @override
+  String get addItemManually => 'Add item manually';
+
+  @override
+  String get addToList => 'Add to list';
+
+  @override
+  String get speakToAddMore => 'Speak to add more items';
+
+  @override
+  String get orderListReady => 'Order list ready to send on WhatsApp';
+
+  @override
+  String get backToStock => 'Back to Stock';
+
+  @override
+  String get noOrderItems => 'No items in order list yet.';
+
+  @override
+  String get customerLedger => 'Customer ledger';
+
+  @override
+  String get sendReminder => 'Send reminder';
+
+  @override
+  String get history => 'History';
+
+  @override
+  String get noLedgerHistory => 'No transactions yet.';
+
+  @override
+  String get seeAllBills => 'See all bills';
+
+  @override
+  String get reversed => 'Reversed';
+
+  @override
+  String get addCreditPlus => 'Add credit (+)';
+
+  @override
+  String get paymentMinus => 'Payment (−)';
 }

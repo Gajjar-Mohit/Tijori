@@ -1190,6 +1190,186 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{a} or {b}?'**
   String orChoice(String a, String b);
+
+  /// No description provided for @todaysBills.
+  ///
+  /// In en, this message translates to:
+  /// **'Today\'\'s bills'**
+  String get todaysBills;
+
+  /// No description provided for @totalBilledToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Total billed today'**
+  String get totalBilledToday;
+
+  /// No description provided for @all.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get all;
+
+  /// No description provided for @noBillsYet.
+  ///
+  /// In en, this message translates to:
+  /// **'No bills recorded yet.'**
+  String get noBillsYet;
+
+  /// No description provided for @delete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get delete;
+
+  /// No description provided for @deleteBillTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete {billNo}?'**
+  String deleteBillTitle(String billNo);
+
+  /// No description provided for @deleteBillBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This creates a reversal entry, restores stock, and updates today\'\'s total.'**
+  String get deleteBillBody;
+
+  /// No description provided for @yesDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Yes, delete'**
+  String get yesDelete;
+
+  /// No description provided for @billDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Bill reversed and stock restored.'**
+  String get billDeleted;
+
+  /// No description provided for @paymentMethod.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment method'**
+  String get paymentMethod;
+
+  /// No description provided for @itemsTapToUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Items (tap − or + to update)'**
+  String get itemsTapToUpdate;
+
+  /// No description provided for @updatedTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Updated total'**
+  String get updatedTotal;
+
+  /// No description provided for @saveChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'Save changes'**
+  String get saveChanges;
+
+  /// No description provided for @billUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Bill updated.'**
+  String get billUpdated;
+
+  /// No description provided for @orderList.
+  ///
+  /// In en, this message translates to:
+  /// **'Order list'**
+  String get orderList;
+
+  /// No description provided for @lowStockCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} low-stock'**
+  String lowStockCount(int count);
+
+  /// No description provided for @addItemManually.
+  ///
+  /// In en, this message translates to:
+  /// **'Add item manually'**
+  String get addItemManually;
+
+  /// No description provided for @addToList.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to list'**
+  String get addToList;
+
+  /// No description provided for @speakToAddMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Speak to add more items'**
+  String get speakToAddMore;
+
+  /// No description provided for @orderListReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Order list ready to send on WhatsApp'**
+  String get orderListReady;
+
+  /// No description provided for @backToStock.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to Stock'**
+  String get backToStock;
+
+  /// No description provided for @noOrderItems.
+  ///
+  /// In en, this message translates to:
+  /// **'No items in order list yet.'**
+  String get noOrderItems;
+
+  /// No description provided for @customerLedger.
+  ///
+  /// In en, this message translates to:
+  /// **'Customer ledger'**
+  String get customerLedger;
+
+  /// No description provided for @sendReminder.
+  ///
+  /// In en, this message translates to:
+  /// **'Send reminder'**
+  String get sendReminder;
+
+  /// No description provided for @history.
+  ///
+  /// In en, this message translates to:
+  /// **'History'**
+  String get history;
+
+  /// No description provided for @noLedgerHistory.
+  ///
+  /// In en, this message translates to:
+  /// **'No transactions yet.'**
+  String get noLedgerHistory;
+
+  /// No description provided for @seeAllBills.
+  ///
+  /// In en, this message translates to:
+  /// **'See all bills'**
+  String get seeAllBills;
+
+  /// No description provided for @reversed.
+  ///
+  /// In en, this message translates to:
+  /// **'Reversed'**
+  String get reversed;
+
+  /// No description provided for @addCreditPlus.
+  ///
+  /// In en, this message translates to:
+  /// **'Add credit (+)'**
+  String get addCreditPlus;
+
+  /// No description provided for @paymentMinus.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment (−)'**
+  String get paymentMinus;
 }
 
 class _AppLocalizationsDelegate

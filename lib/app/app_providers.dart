@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../data/database/app_database.dart';
-import '../../data/repositories/shop_repository.dart';
+import '../data/database/app_database.dart';
+import '../data/repositories/shop_repository.dart';
 
 /// Root database provider (overridable in tests with in-memory executor).
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
@@ -32,6 +32,14 @@ final expensesStreamProvider = StreamProvider<List<Expense>>((ref) {
 
 final recentBillsStreamProvider = StreamProvider<List<Bill>>((ref) {
   return ref.watch(shopRepositoryProvider).watchRecentBills();
+});
+
+final billsWithItemsStreamProvider = StreamProvider<List<BillWithItems>>((ref) {
+  return ref.watch(shopRepositoryProvider).watchBillsWithItems();
+});
+
+final reversedBillIdsProvider = StreamProvider<Set<int>>((ref) {
+  return ref.watch(shopRepositoryProvider).watchReversedBillIds();
 });
 
 final dailyHisaabProvider = FutureProvider<DailyHisaab>((ref) {

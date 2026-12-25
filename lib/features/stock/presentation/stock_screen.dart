@@ -347,10 +347,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
             const SizedBox(height: TijoriSpacing.md),
             if (lowStock.isNotEmpty)
               ElevatedButton.icon(
-                onPressed: () => BillReceiptHelper.shareOrderList(
-                  shopName: shopName,
-                  lowStockItems: lowStock,
-                ),
+                onPressed: () => context.push('/stock/orders'),
                 icon: const Icon(Icons.list_alt_rounded),
                 label: Text(l10n.createOrderList),
               ),

@@ -1,16 +1,20 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/billing/presentation/bills_list_screen.dart';
 import '../features/billing/presentation/confirm_bill_screen.dart';
 import '../features/billing/presentation/counter_screen.dart';
+import '../features/billing/presentation/edit_bill_screen.dart';
 import '../features/billing/presentation/manual_entry_screen.dart';
 import '../features/billing/presentation/saved_bill_screen.dart';
 import '../features/expenses/presentation/expenses_screen.dart';
 import '../features/hisaab/presentation/hisaab_screen.dart';
+import '../features/khata/presentation/customer_ledger_screen.dart';
 import '../features/khata/presentation/khata_screen.dart';
 import '../features/onboarding/presentation/first_run_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
 import '../features/stock/presentation/new_stock_screen.dart';
+import '../features/stock/presentation/order_list_screen.dart';
 import '../features/stock/presentation/stock_screen.dart';
 import '../features/voice/presentation/listening_screen.dart';
 import 'app_providers.dart';
@@ -94,8 +98,32 @@ final routerProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(
+        path: '/bills',
+        builder: (context, state) => const BillsListScreen(),
+      ),
+      GoRoute(
+        path: '/bills/:billId',
+        builder: (context, state) {
+          final billId =
+              int.tryParse(state.pathParameters['billId'] ?? '') ?? 0;
+          return EditBillScreen(billId: billId);
+        },
+      ),
+      GoRoute(
         path: '/stock/new',
         builder: (context, state) => const NewStockScreen(),
+      ),
+      GoRoute(
+        path: '/stock/orders',
+        builder: (context, state) => const OrderListScreen(),
+      ),
+      GoRoute(
+        path: '/khata/:customerId',
+        builder: (context, state) {
+          final customerId =
+              int.tryParse(state.pathParameters['customerId'] ?? '') ?? 0;
+          return CustomerLedgerScreen(customerId: customerId);
+        },
       ),
       GoRoute(
         path: '/expenses',

@@ -210,9 +210,9 @@ class CounterScreen extends ConsumerWidget {
               ),
               const SizedBox(height: TijoriSpacing.sm),
               _QuickActionTile(
-                icon: Icons.assessment_outlined,
-                label: l10n.todaysSummary,
-                onTap: () => context.go('/hisaab'),
+                icon: Icons.receipt_long_outlined,
+                label: l10n.todaysBills,
+                onTap: () => context.push('/bills'),
               ),
             ],
           ),

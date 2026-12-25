@@ -68,6 +68,14 @@ class SavedBillResult {
   final bool wasDuplicate;
 }
 
+/// Bill paired with its line items for listing & editing.
+class BillWithItems {
+  const BillWithItems({required this.bill, required this.items});
+
+  final Bill bill;
+  final List<BillItem> items;
+}
+
 /// Daily sales, payment breakdown, expenses, and estimated profit.
 class DailyHisaab {
   const DailyHisaab({
@@ -609,6 +617,254 @@ class ShopRepository {
       _db.billItems,
     )..where((t) => t.billId.equals(billId))).get();
     return SavedBillResult(bill: bill, items: items, wasDuplicate: false);
+  }
+
+  /// Watches bills with their line items, marking which originals were reversed.
+  Stream<List<BillWithItems>> watchBillsWithItems({int limit = 50}) {
+    final query = _db.select(_db.bills)
+      ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
+      ..limit(limit);
+    return query.watch().asyncMap((bills) async {
+      final results = <BillWithItems>[];
+      for (final b in bills) {
+        final items = await (_db.select(
+          _db.billItems,
+        )..where((t) => t.billId.equals(b.id))).get();
+        results.add(BillWithItems(bill: b, items: items));
+      }
+      return results;
+    });
+  }
+
+  /// Returns the set of bill IDs that already have a reversal bill.
+  Stream<Set<int>> watchReversedBillIds() {
+    return (_db.select(_db.bills)..where((t) => t.reversesBillId.isNotNull()))
+        .watch()
+        .map((rows) => rows.map((r) => r.reversesBillId!).toSet());
+  }
+
+  /// Atomically replaces a bill by creating a reversal of the original and
+  /// inserting the updated bill (preserves audit trail; never silently deletes).
+  Future<SavedBillResult> replaceBill({
+    required int originalBillId,
+    required List<BillItemInput> items,
+    required String paymentMode,
+    int? customerId,
+    int cashReceivedPaise = 0,
+    String? notes,
+  }) async {
+    if (items.isEmpty) {
+      throw const ValidationError('Bill must contain at least one item');
+    }
+    if (paymentMode == 'udhaar' && customerId == null) {
+      throw const ValidationError('Select a customer for Udhaar');
+    }
+
+    return _db.transaction(() async {
+      final original = await (_db.select(
+        _db.bills,
+      )..where((t) => t.id.equals(originalBillId))).getSingleOrNull();
+      if (original == null) {
+        throw const StorageError('Original bill not found');
+      }
+      if (original.status == 'reversal') {
+        throw const ValidationError('Cannot edit a reversal entry');
+      }
+
+      // 1. Reverse original if not already reversed (restores stock + udhaar).
+      final existingRev =
+          await (_db.select(_db.bills)
+                ..where((t) => t.reversesBillId.equals(originalBillId)))
+              .getSingleOrNull();
+      if (existingRev == null) {
+        final originalItems = await (_db.select(
+          _db.billItems,
+        )..where((t) => t.billId.equals(originalBillId))).get();
+        final revKey = 'reversal-${original.idempotencyKey}';
+        final revId = await _db
+            .into(_db.bills)
+            .insert(
+              BillsCompanion.insert(
+                idempotencyKey: revKey,
+                billNumber: 'R-${original.billNumber}',
+                status: const Value('reversal'),
+                reversesBillId: Value(original.id),
+                paymentMode: original.paymentMode,
+                customerId: Value(original.customerId),
+                totalPaise: -original.totalPaise,
+                cashReceivedPaise: Value(-original.cashReceivedPaise),
+                changePaise: Value(-original.changePaise),
+                notes: Value('Edited ${original.billNumber}'),
+                isDemo: Value(original.isDemo),
+                createdAt: DateTime.now(),
+              ),
+            );
+        for (final item in originalItems) {
+          await _db
+              .into(_db.billItems)
+              .insert(
+                BillItemsCompanion.insert(
+                  billId: revId,
+                  productId: Value(item.productId),
+                  productNameSnapshot: item.productNameSnapshot,
+                  unitKey: item.unitKey,
+                  baseQuantity: -item.baseQuantity,
+                  unitPricePaiseSnapshot: item.unitPricePaiseSnapshot,
+                  costPricePaiseSnapshot: Value(item.costPricePaiseSnapshot),
+                  lineTotalPaise: -item.lineTotalPaise,
+                ),
+              );
+          if (item.productId != null) {
+            final prod = await (_db.select(
+              _db.products,
+            )..where((t) => t.id.equals(item.productId!))).getSingleOrNull();
+            if (prod != null) {
+              await (_db.update(
+                _db.products,
+              )..where((t) => t.id.equals(prod.id))).write(
+                ProductsCompanion(
+                  stockBaseQty: Value(prod.stockBaseQty + item.baseQuantity),
+                ),
+              );
+            }
+          }
+        }
+        if (original.paymentMode == 'udhaar' && original.customerId != null) {
+          final cust = await (_db.select(
+            _db.customers,
+          )..where((t) => t.id.equals(original.customerId!))).getSingle();
+          await (_db.update(
+            _db.customers,
+          )..where((t) => t.id.equals(cust.id))).write(
+            CustomersCompanion(
+              balanceDuePaise: Value(
+                cust.balanceDuePaise - original.totalPaise,
+              ),
+            ),
+          );
+          await _db
+              .into(_db.khataEntries)
+              .insert(
+                KhataEntriesCompanion.insert(
+                  idempotencyKey: 'khata-$revKey',
+                  customerId: cust.id,
+                  billId: Value(revId),
+                  entryType: 'reversal',
+                  amountDeltaPaise: -original.totalPaise,
+                  note: Value('Edited ${original.billNumber}'),
+                  isDemo: Value(original.isDemo),
+                  createdAt: DateTime.now(),
+                ),
+              );
+        }
+      }
+
+      // 2. Insert replacement bill with updated lines & payment mode.
+      final newKey = _uuid.v4();
+      var totalPaise = 0;
+      for (final item in items) {
+        totalPaise += item.lineTotalPaise;
+      }
+      final received = paymentMode == 'cash' && cashReceivedPaise >= totalPaise
+          ? cashReceivedPaise
+          : 0;
+      final change = received > 0
+          ? computeChangePaise(totalPaise: totalPaise, receivedPaise: received)
+          : 0;
+      final newBillId = await _db
+          .into(_db.bills)
+          .insert(
+            BillsCompanion.insert(
+              idempotencyKey: newKey,
+              billNumber: '${original.billNumber}-E',
+              status: const Value('completed'),
+              paymentMode: paymentMode,
+              customerId: Value(customerId),
+              totalPaise: totalPaise,
+              cashReceivedPaise: Value(received),
+              changePaise: Value(change),
+              notes: Value(notes ?? 'Updated from ${original.billNumber}'),
+              isDemo: Value(original.isDemo),
+              createdAt: DateTime.now(),
+            ),
+          );
+      for (final item in items) {
+        int? costSnapshot = item.costPricePaise;
+        if (item.productId != null) {
+          final prod = await (_db.select(
+            _db.products,
+          )..where((t) => t.id.equals(item.productId!))).getSingleOrNull();
+          if (prod != null) {
+            costSnapshot ??= prod.costPricePaise;
+            await (_db.update(
+              _db.products,
+            )..where((t) => t.id.equals(prod.id))).write(
+              ProductsCompanion(
+                stockBaseQty: Value(prod.stockBaseQty - item.baseQuantity),
+              ),
+            );
+          }
+        }
+        await _db
+            .into(_db.billItems)
+            .insert(
+              BillItemsCompanion.insert(
+                billId: newBillId,
+                productId: Value(item.productId),
+                productNameSnapshot: item.productName,
+                unitKey: item.unit.key,
+                baseQuantity: item.baseQuantity,
+                unitPricePaiseSnapshot: item.unitPricePaise,
+                costPricePaiseSnapshot: Value(costSnapshot),
+                lineTotalPaise: item.lineTotalPaise,
+              ),
+            );
+      }
+      if (paymentMode == 'udhaar' && customerId != null) {
+        final cust = await (_db.select(
+          _db.customers,
+        )..where((t) => t.id.equals(customerId))).getSingle();
+        await (_db.update(
+          _db.customers,
+        )..where((t) => t.id.equals(cust.id))).write(
+          CustomersCompanion(
+            balanceDuePaise: Value(cust.balanceDuePaise + totalPaise),
+          ),
+        );
+        await _db
+            .into(_db.khataEntries)
+            .insert(
+              KhataEntriesCompanion.insert(
+                idempotencyKey: 'bill-udhaar-$newKey',
+                customerId: customerId,
+                billId: Value(newBillId),
+                entryType: 'udhaar',
+                amountDeltaPaise: totalPaise,
+                note: Value('Bill ${original.billNumber}-E'),
+                isDemo: Value(original.isDemo),
+                createdAt: DateTime.now(),
+              ),
+            );
+      }
+
+      final updated = await (_db.select(
+        _db.bills,
+      )..where((t) => t.id.equals(newBillId))).getSingle();
+      final updatedItems = await (_db.select(
+        _db.billItems,
+      )..where((t) => t.billId.equals(newBillId))).get();
+      return SavedBillResult(
+        bill: updated,
+        items: updatedItems,
+        wasDuplicate: false,
+      );
+    });
+  }
+
+  Stream<Customer?> watchCustomer(int customerId) {
+    return (_db.select(
+      _db.customers,
+    )..where((t) => t.id.equals(customerId))).watchSingleOrNull();
   }
 
   // --- Khata / Customers ---

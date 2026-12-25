@@ -586,4 +586,99 @@ class AppLocalizationsGu extends AppLocalizations {
   String orChoice(String a, String b) {
     return '$a કે $b?';
   }
+
+  @override
+  String get todaysBills => 'આજના બિલ';
+
+  @override
+  String get totalBilledToday => 'આજનું કુલ બિલિંગ';
+
+  @override
+  String get all => 'બધા';
+
+  @override
+  String get noBillsYet => 'હજી કોઈ બિલ નથી.';
+
+  @override
+  String get delete => 'હટાવો';
+
+  @override
+  String deleteBillTitle(String billNo) {
+    return '$billNo હટાવવું છે?';
+  }
+
+  @override
+  String get deleteBillBody =>
+      'આનાથી રિવર્સલ એન્ટ્રી બનશે, સ્ટોક પાછો ઉમેરાશે અને આજનું કુલ સુધરશે.';
+
+  @override
+  String get yesDelete => 'હા, હટાવો';
+
+  @override
+  String get billDeleted => 'બિલ રિવર્સ થયું અને સ્ટોક પાછો ઉમેરાયો.';
+
+  @override
+  String get paymentMethod => 'ચુકવણીની રીત';
+
+  @override
+  String get itemsTapToUpdate => 'વસ્તુ (− કે + થી બદલો)';
+
+  @override
+  String get updatedTotal => 'નવું કુલ';
+
+  @override
+  String get saveChanges => 'ફેરફાર સેવ કરો';
+
+  @override
+  String get billUpdated => 'બિલ અપડેટ થયું.';
+
+  @override
+  String get orderList => 'ઓર્ડર લિસ્ટ';
+
+  @override
+  String lowStockCount(int count) {
+    return '$count ઓછો સ્ટોક';
+  }
+
+  @override
+  String get addItemManually => 'જાતે વસ્તુ ઉમેરો';
+
+  @override
+  String get addToList => 'લિસ્ટમાં ઉમેરો';
+
+  @override
+  String get speakToAddMore => 'વધુ ઉમેરવા બોલો';
+
+  @override
+  String get orderListReady => 'ઓર્ડર લિસ્ટ વોટ્સએપ પર મોકલવા તૈયાર છે';
+
+  @override
+  String get backToStock => 'સ્ટોક પર પાછા';
+
+  @override
+  String get noOrderItems => 'ઓર્ડર લિસ્ટમાં હજી કંઈ નથી.';
+
+  @override
+  String get customerLedger => 'ગ્રાહક ખાતું';
+
+  @override
+  String get sendReminder => 'યાદ અપાવો';
+
+  @override
+  String get history => 'ઇતિહાસ';
+
+  @override
+  String get noLedgerHistory => 'હજી કોઈ વ્યવહાર નથી.';
+
+  @override
+  String get seeAllBills => 'બધા બિલ જુઓ';
+
+  @override
+  String get reversed => 'રિવર્સ થયું';
+
+  @override
+  String get addCreditPlus => 'ઉધાર (+)';
+
+  @override
+  String get paymentMinus => 'જમા (−)';
 }
