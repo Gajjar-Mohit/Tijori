@@ -58,22 +58,31 @@ class SavedBillScreen extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Flexible(
-                        child: Row(
-                          children: [
-                            const TijoriLogo(size: 36),
-                            const SizedBox(width: TijoriSpacing.sm),
-                            Flexible(
-                              child: Text(
-                                shopName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TijoriText.labelMd(context),
-                              ),
-                            ),
-                          ],
+                      IconButton.outlined(
+                        tooltip: l10n.navCounter,
+                        onPressed: () {
+                          if (context.canPop()) {
+                            context.pop();
+                          } else {
+                            context.go('/counter');
+                          }
+                        },
+                        icon: Icon(
+                          context.canPop()
+                              ? Icons.arrow_back_rounded
+                              : Icons.home_outlined,
+                        ),
+                      ),
+                      const SizedBox(width: TijoriSpacing.sm),
+                      const TijoriLogo(size: 32),
+                      const SizedBox(width: TijoriSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          shopName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TijoriText.labelMd(context),
                         ),
                       ),
                       const SizedBox(width: TijoriSpacing.sm),
