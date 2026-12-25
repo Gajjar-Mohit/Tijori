@@ -1,0 +1,90 @@
+import 'package:drift/native.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tijori/app/app_providers.dart';
+import 'package:tijori/app/theme.dart';
+import 'package:tijori/core/units/units.dart';
+import 'package:tijori/core/voice/voice_command.dart';
+import 'package:tijori/data/database/app_database.dart';
+import 'package:tijori/data/database/seed_data.dart';
+import 'package:tijori/features/billing/application/bill_draft_controller.dart';
+import 'package:tijori/features/billing/domain/bill_draft.dart';
+import 'package:tijori/features/billing/presentation/confirm_bill_screen.dart';
+
+void main() {
+  testWidgets('ConfirmBillScreen resolves doubt and enables Yes, save bill', (
+    tester,
+  ) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    await SeedData.resetAndSeed(db, markOnboardingDone: true);
+    addTearDown(db.close);
+
+    final container = ProviderContainer(
+      overrides: [appDatabaseProvider.overrideWithValue(db)],
+    );
+    addTearDown(container.dispose);
+
+    container
+        .read(billDraftControllerProvider.notifier)
+        .replaceDraft(
+          const BillDraft(
+            idempotencyKey: 'widget-test-1',
+            lines: [
+              DraftBillLine(
+                lineId: 'l1',
+                productId: 3,
+                name: 'Jeera',
+                unit: MeasureUnit.weight,
+                baseQuantity: 500,
+                unitPricePaise: 36000,
+                doubt: DraftDoubt(
+                  kind: DoubtKind.quantityOrUnit,
+                  question: '500 g or 5 kg?',
+                  choices: [
+                    QuantityChoice(
+                      label: '500 g',
+                      baseQuantity: 500,
+                      unit: MeasureUnit.weight,
+                    ),
+                    QuantityChoice(
+                      label: '5 kg',
+                      baseQuantity: 5000,
+                      unit: MeasureUnit.weight,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildTijoriTheme(useGoogleFonts: false),
+          home: const ConfirmBillScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('One question left'), findsOneWidget);
+    expect(find.text('500 g or 5 kg?'), findsOneWidget);
+
+    final saveBtnBefore = tester.widget<ElevatedButton>(
+      find.widgetWithText(ElevatedButton, 'Yes, save bill'),
+    );
+    expect(saveBtnBefore.onPressed, isNull);
+
+    await tester.tap(find.text('500 g'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('One question left'), findsNothing);
+    final saveBtnAfter = tester.widget<ElevatedButton>(
+      find.widgetWithText(ElevatedButton, 'Yes, save bill'),
+    );
+    expect(saveBtnAfter.onPressed, isNotNull);
+  });
+}

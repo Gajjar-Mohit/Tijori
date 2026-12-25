@@ -1,0 +1,137 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tijori/core/voice/command_validator.dart';
+import 'package:tijori/core/voice/fake_voice_services.dart';
+import 'package:tijori/core/voice/voice_command.dart';
+import 'package:tijori/data/database/app_database.dart';
+import 'package:tijori/features/billing/domain/bill_draft.dart';
+
+void main() {
+  final parser = FakeIntentParser();
+  final validator = CommandValidator();
+  final catalog = <Product>[
+    const Product(
+      id: 1,
+      name: 'Aata',
+      aliases: 'atta,wheat',
+      unitKey: 'weight',
+      sellingPricePaise: 4200,
+      costPricePaise: 3800,
+      stockBaseQty: 38000,
+      lowStockThresholdBaseQty: 5000,
+      isDemo: true,
+    ),
+    const Product(
+      id: 2,
+      name: 'Toor dal',
+      aliases: 'toor,dal',
+      unitKey: 'weight',
+      sellingPricePaise: 14000,
+      costPricePaise: 12800,
+      stockBaseQty: 24000,
+      lowStockThresholdBaseQty: 5000,
+      isDemo: true,
+    ),
+    const Product(
+      id: 3,
+      name: 'Jeera',
+      aliases: 'cumin',
+      unitKey: 'weight',
+      sellingPricePaise: 36000,
+      costPricePaise: null,
+      stockBaseQty: 6000,
+      lowStockThresholdBaseQty: 2000,
+      isDemo: true,
+    ),
+    const Product(
+      id: 4,
+      name: 'Cheeni',
+      aliases: 'sugar',
+      unitKey: 'weight',
+      sellingPricePaise: 4500,
+      costPricePaise: 4100,
+      stockBaseQty: 4000,
+      lowStockThresholdBaseQty: 5000,
+      isDemo: true,
+    ),
+    const Product(
+      id: 5,
+      name: 'Tel',
+      aliases: 'oil',
+      unitKey: 'volume',
+      sellingPricePaise: 15500,
+      costPricePaise: 14800,
+      stockBaseQty: 3000,
+      lowStockThresholdBaseQty: 5000,
+      isDemo: true,
+    ),
+  ];
+
+  test('parses and validates 5-item bill totaling ₹1,111', () async {
+    final cmd = await parser.parse(
+      transcript: '3 kilo aata, 4 kilo toor dal, aadha kilo jeera, 2 kilo cheeni, 1 litre tel',
+      currentDraft: const BillDraft(idempotencyKey: 'k1'),
+    );
+    expect(cmd, isA<CreateBillCommand>());
+    final outcome = validator.apply(
+      command: cmd,
+      draft: const BillDraft(idempotencyKey: 'k1'),
+      catalog: catalog,
+    );
+    expect(outcome, isA<DraftUpdatedOutcome>());
+    final draft = (outcome as DraftUpdatedOutcome).draft;
+    expect(draft.lines.length, 5);
+    expect(draft.totalPaise, 111100);
+    expect(draft.hasDoubts, isFalse);
+  });
+
+  test('asks with two choices on unclear quantity ("5 jeera")', () async {
+    final cmd = await parser.parse(
+      transcript: '5 jeera',
+      currentDraft: const BillDraft(idempotencyKey: 'k2'),
+    );
+    final outcome = validator.apply(
+      command: cmd,
+      draft: const BillDraft(idempotencyKey: 'k2'),
+      catalog: catalog,
+    );
+    expect(outcome, isA<NeedsClarificationOutcome>());
+    final draft = (outcome as NeedsClarificationOutcome).draft!;
+    expect(draft.lines.single.doubt?.kind, DoubtKind.quantityOrUnit);
+    expect(draft.lines.single.doubt?.choices.length, 2);
+    expect(draft.lines.single.doubt!.choices[0].label, '500 g');
+    expect(draft.lines.single.doubt!.choices[1].label, '5 kg');
+  });
+
+  test(
+    'asks price for unknown item ("1 kilo sabudana") and accepts reply',
+    () async {
+      final cmd = await parser.parse(
+        transcript: '1 kilo sabudana',
+        currentDraft: const BillDraft(idempotencyKey: 'k3'),
+      );
+      final outcome = validator.apply(
+        command: cmd,
+        draft: const BillDraft(idempotencyKey: 'k3'),
+        catalog: catalog,
+      );
+      expect(outcome, isA<NeedsClarificationOutcome>());
+      final draft = (outcome as NeedsClarificationOutcome).draft!;
+      expect(draft.lines.single.doubt?.kind, DoubtKind.missingPrice);
+      expect(draft.canSave, isFalse);
+
+      final reply = await parser.parse(
+        transcript: 'sabudana 95 rupees per kg',
+        currentDraft: draft,
+      );
+      final updated = validator.apply(
+        command: reply,
+        draft: draft,
+        catalog: catalog,
+      );
+      expect(updated, isA<DraftUpdatedOutcome>());
+      final fixed = (updated as DraftUpdatedOutcome).draft;
+      expect(fixed.lines.single.unitPricePaise, 9500);
+      expect(fixed.hasDoubts, isFalse);
+    },
+  );
+}
