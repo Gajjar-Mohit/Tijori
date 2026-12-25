@@ -1,0 +1,109 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../features/billing/presentation/confirm_bill_screen.dart';
+import '../features/billing/presentation/counter_screen.dart';
+import '../features/billing/presentation/manual_entry_screen.dart';
+import '../features/billing/presentation/saved_bill_screen.dart';
+import '../features/expenses/presentation/expenses_screen.dart';
+import '../features/hisaab/presentation/hisaab_screen.dart';
+import '../features/khata/presentation/khata_screen.dart';
+import '../features/onboarding/presentation/first_run_screen.dart';
+import '../features/settings/presentation/settings_screen.dart';
+import '../features/stock/presentation/new_stock_screen.dart';
+import '../features/stock/presentation/stock_screen.dart';
+import '../features/voice/presentation/listening_screen.dart';
+import 'app_providers.dart';
+import 'scaffold_shell.dart';
+
+final routerProvider = Provider<GoRouter>((ref) {
+  final settingsAsync = ref.watch(settingsStreamProvider);
+  final onboardingDone = settingsAsync.value?.onboardingDone ?? true;
+
+  return GoRouter(
+    initialLocation: onboardingDone ? '/counter' : '/first-run',
+    routes: [
+      GoRoute(
+        path: '/first-run',
+        builder: (context, state) => const FirstRunScreen(),
+      ),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) {
+          return ScaffoldShell(navigationShell: navigationShell);
+        },
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/counter',
+                builder: (context, state) => const CounterScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/stock',
+                builder: (context, state) => const StockScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/khata',
+                builder: (context, state) => const KhataScreen(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/hisaab',
+                builder: (context, state) => const HisaabScreen(),
+              ),
+            ],
+          ),
+        ],
+      ),
+      GoRoute(
+        path: '/listening',
+        builder: (context, state) {
+          final mode = state.uri.queryParameters['mode'];
+          return ListeningScreen(initialScenarioId: mode);
+        },
+      ),
+      GoRoute(
+        path: '/manual-entry',
+        builder: (context, state) {
+          final offline = state.uri.queryParameters['offline'] == '1';
+          return ManualEntryScreen(showOfflineBanner: offline);
+        },
+      ),
+      GoRoute(
+        path: '/confirm',
+        builder: (context, state) => const ConfirmBillScreen(),
+      ),
+      GoRoute(
+        path: '/saved/:billId',
+        builder: (context, state) {
+          final billId =
+              int.tryParse(state.pathParameters['billId'] ?? '') ?? 0;
+          return SavedBillScreen(billId: billId);
+        },
+      ),
+      GoRoute(
+        path: '/stock/new',
+        builder: (context, state) => const NewStockScreen(),
+      ),
+      GoRoute(
+        path: '/expenses',
+        builder: (context, state) => const ExpensesScreen(),
+      ),
+      GoRoute(
+        path: '/settings',
+        builder: (context, state) => const SettingsScreen(),
+      ),
+    ],
+  );
+});
