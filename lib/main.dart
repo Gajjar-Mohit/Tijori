@@ -9,6 +9,7 @@ import 'core/config/supabase_config.dart';
 import 'core/logging/logger.dart';
 import 'data/database/app_database.dart';
 import 'data/database/seed_data.dart';
+import 'data/repositories/shop_repository.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -36,10 +37,14 @@ Future<void> main() async {
 
   final db = AppDatabase();
   await SeedData.seedIfEmpty(db);
+  final initialSettings = await ShopRepository(db).getSettings();
 
   runApp(
     ProviderScope(
-      overrides: [appDatabaseProvider.overrideWithValue(db)],
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        initialSettingsProvider.overrideWithValue(initialSettings),
+      ],
       child: const TijoriApp(),
     ),
   );

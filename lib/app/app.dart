@@ -22,6 +22,8 @@ class TijoriApp extends ConsumerStatefulWidget {
 
 class _TijoriAppState extends ConsumerState<TijoriApp>
     with WidgetsBindingObserver {
+  Timer? _syncDebounce;
+
   @override
   void initState() {
     super.initState();
@@ -32,6 +34,7 @@ class _TijoriAppState extends ConsumerState<TijoriApp>
 
   @override
   void dispose() {
+    _syncDebounce?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -43,6 +46,14 @@ class _TijoriAppState extends ConsumerState<TijoriApp>
     }
   }
 
+  void _scheduleAutoSync() {
+    _syncDebounce?.cancel();
+    _syncDebounce = Timer(const Duration(seconds: 1), () {
+      if (!mounted) return;
+      unawaited(_syncInBackground());
+    });
+  }
+
   Future<void> _syncInBackground() async {
     final auth = ref.read(authControllerProvider);
     if (!auth.isCloudConfigured || auth.currentUser == null) return;
@@ -52,6 +63,14 @@ class _TijoriAppState extends ConsumerState<TijoriApp>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<AsyncValue<int>>(pendingOutboxCountProvider, (prev, next) {
+      final prevCount = prev?.value ?? 0;
+      final nextCount = next.value ?? 0;
+      if (nextCount > prevCount) {
+        _scheduleAutoSync();
+      }
+    });
+
     final router = ref.watch(routerProvider);
     final languageCode =
         ref.watch(settingsStreamProvider).value?.languageCode ?? 'en';

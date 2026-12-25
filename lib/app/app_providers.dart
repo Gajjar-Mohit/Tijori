@@ -14,6 +14,8 @@ final shopRepositoryProvider = Provider<ShopRepository>((ref) {
   return ShopRepository(ref.watch(appDatabaseProvider));
 });
 
+final initialSettingsProvider = Provider<ShopSetting?>((ref) => null);
+
 final settingsStreamProvider = StreamProvider<ShopSetting?>((ref) {
   return ref.watch(shopRepositoryProvider).watchSettings();
 });

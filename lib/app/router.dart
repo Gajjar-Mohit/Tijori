@@ -25,10 +25,14 @@ import 'scaffold_shell.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   // Read once so changing language/store/settings never resets navigation.
-  final settings = ref.read(settingsStreamProvider).value;
+  final settings =
+      ref.read(settingsStreamProvider).value ??
+      ref.read(initialSettingsProvider);
   final onboardingDone = settings?.onboardingDone ?? true;
   final isAuthenticated = settings?.isAuthenticated ?? true;
-  final hasActiveStore = settings == null || settings.activeStoreId != null;
+  final hasActiveStore =
+      settings == null ||
+      (settings.activeStoreId != null && settings.activeStoreId!.isNotEmpty);
 
   final initialLocation = !onboardingDone
       ? '/first-run'

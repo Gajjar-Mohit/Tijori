@@ -176,8 +176,21 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                               TextField(
                                 controller: _emailCtrl,
                                 keyboardType: TextInputType.emailAddress,
+                                textInputAction: _otpSent
+                                    ? TextInputAction.next
+                                    : TextInputAction.done,
                                 autocorrect: false,
-                                enabled: !_busy,
+                                enabled: !_busy && !_otpSent,
+                                onChanged: (_) {
+                                  if (_error != null) {
+                                    setState(() => _error = null);
+                                  }
+                                },
+                                onSubmitted: (_) {
+                                  if (cloudConfigured && !_otpSent && !_busy) {
+                                    _sendOtp();
+                                  }
+                                },
                                 decoration: const InputDecoration(
                                   prefixIcon: Icon(Icons.mail_outline_rounded),
                                   hintText: 'owner@yourshop.com',
@@ -192,9 +205,26 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                   ),
                                 ),
                               if (cloudConfigured && _otpSent) ...[
-                                OutlinedButton(
-                                  onPressed: _busy ? null : _sendOtp,
-                                  child: Text(l10n.resendOtp),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: OutlinedButton(
+                                        onPressed: _busy ? null : _sendOtp,
+                                        child: Text(l10n.resendOtp),
+                                      ),
+                                    ),
+                                    const SizedBox(width: TijoriSpacing.sm),
+                                    TextButton(
+                                      onPressed: _busy
+                                          ? null
+                                          : () => setState(() {
+                                              _otpSent = false;
+                                              _otpCtrl.clear();
+                                              _error = null;
+                                            }),
+                                      child: const Text('Change email'),
+                                    ),
+                                  ],
                                 ),
                                 const SizedBox(height: TijoriSpacing.md),
                                 const Divider(
@@ -222,8 +252,17 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                 TextField(
                                   controller: _otpCtrl,
                                   keyboardType: TextInputType.number,
+                                  textInputAction: TextInputAction.done,
                                   maxLength: 8,
                                   textAlign: TextAlign.center,
+                                  onChanged: (_) {
+                                    if (_error != null) {
+                                      setState(() => _error = null);
+                                    }
+                                  },
+                                  onSubmitted: (_) {
+                                    if (!_busy) _verifyOtp();
+                                  },
                                   style: TijoriText.headlineSm(context)
                                       .copyWith(
                                         letterSpacing: 6,

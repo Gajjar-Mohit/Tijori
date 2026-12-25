@@ -5,11 +5,19 @@
 /// secret key on the client.
 abstract final class SupabaseConfig {
   static const String url = String.fromEnvironment('SUPABASE_URL');
-  static const String publishableKey = String.fromEnvironment(
+  static const String _publishableKey = String.fromEnvironment(
     'SUPABASE_PUBLISHABLE_KEY',
   );
+  static const String _anonKeyFallback = String.fromEnvironment(
+    'SUPABASE_ANON_KEY',
+  );
 
-  /// True when both URL and publishable key were provided at build time.
+  /// Active public client key (`SUPABASE_PUBLISHABLE_KEY`, or fallback
+  /// `SUPABASE_ANON_KEY` if that name is used in the local env file).
+  static String get publishableKey =>
+      _publishableKey.isNotEmpty ? _publishableKey : _anonKeyFallback;
+
+  /// True when both URL and public key were provided at build time.
   static bool get isConfigured => url.isNotEmpty && publishableKey.isNotEmpty;
 
   /// Defensive check: rejects accidental `service_role` / secret keys.

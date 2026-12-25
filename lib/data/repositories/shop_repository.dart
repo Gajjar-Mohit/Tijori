@@ -269,12 +269,17 @@ class ShopRepository {
     bool wipeIfDifferentUser = true,
   }) async {
     final existing = await getSettings();
+    final isDemoToReal =
+        userId != null &&
+        existing?.ownerUserId == null &&
+        (existing?.demoMode ?? false);
     final isDifferentAccount =
         wipeIfDifferentUser &&
         userId != null &&
         existing?.ownerUserId != null &&
         existing!.ownerUserId != userId;
-    if (isDifferentAccount) {
+    final shouldClear = isDemoToReal || isDifferentAccount;
+    if (shouldClear) {
       await SeedData.clearAllData(_db);
     }
     await updateSettings(
@@ -285,7 +290,7 @@ class ShopRepository {
       ownerName: ownerName?.trim().isNotEmpty == true
           ? ownerName!.trim()
           : (email?.split('@').first ?? SeedData.defaultOwnerName),
-      clearActiveStoreId: isDifferentAccount,
+      clearActiveStoreId: shouldClear,
       demoMode: userId == null,
       clearLastSyncError: true,
     );
@@ -427,11 +432,59 @@ class ShopRepository {
         );
       }
       if (seedStarterItems) {
-        await SeedData.seedStarterProductsForStore(
+        final starters = await SeedData.seedStarterProductsForStore(
           _db,
           storeId: id,
           category: category,
+          isDemo: isDemo,
         );
+        if (!isDemo) {
+          for (final item in starters) {
+            final p = item.product;
+            await _enqueueOutbox(
+              entityType: 'product',
+              entityId: p.id,
+              storeId: id,
+              operation: 'upsert',
+              idempotencyKey: 'prod-${p.idempotencyKey}',
+              now: p.createdAt,
+              payload: {
+                'id': p.id,
+                'store_id': p.storeId,
+                'idempotency_key': p.idempotencyKey,
+                'name': p.name,
+                'aliases': p.aliases,
+                'unit_key': p.unitKey,
+                'selling_price_paise': p.sellingPricePaise,
+                'cost_price_paise': p.costPricePaise,
+                'low_stock_threshold_base_qty': p.lowStockThresholdBaseQty,
+                'is_demo': false,
+                'created_at': p.createdAt.toIso8601String(),
+                'updated_at': p.updatedAt.toIso8601String(),
+              },
+            );
+            final mov = item.openingMovement;
+            if (mov != null) {
+              await _enqueueOutbox(
+                entityType: 'stock_movement',
+                entityId: mov.id,
+                storeId: id,
+                operation: 'rpc',
+                idempotencyKey: 'sm-${mov.idempotencyKey}',
+                now: mov.createdAt,
+                payload: {
+                  'p_movement_id': mov.id,
+                  'p_store_id': mov.storeId,
+                  'p_product_id': mov.productId,
+                  'p_idempotency_key': mov.idempotencyKey,
+                  'p_reason': mov.reason,
+                  'p_delta_base_qty': mov.deltaBaseQty,
+                  'p_created_at': mov.createdAt.toIso8601String(),
+                },
+              );
+            }
+          }
+        }
       }
       return (_db.select(
         _db.stores,

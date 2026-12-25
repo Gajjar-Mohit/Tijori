@@ -517,11 +517,15 @@ abstract final class SeedData {
     });
   }
 
-  /// Optional starter demo items when registering a new store by category.
-  static Future<void> seedStarterProductsForStore(
+  /// Optional starter items when registering a new store by category.
+  /// Returns the inserted products & opening movements so callers can queue
+  /// them into `outbox` inside the same transaction for real (non-demo) stores.
+  static Future<List<({Product product, StockMovement? openingMovement})>>
+  seedStarterProductsForStore(
     AppDatabase db, {
     required String storeId,
     required String category,
+    bool isDemo = true,
   }) async {
     final now = DateTime.now().toUtc();
     final starters = switch (category) {
@@ -557,6 +561,7 @@ abstract final class SeedData {
       ],
     };
 
+    final created = <({Product product, StockMovement? openingMovement})>[];
     for (final s in starters) {
       final pid = _uuid.v4();
       final slug = s.$1.toLowerCase().replaceAll(' ', '-');
@@ -574,18 +579,22 @@ abstract final class SeedData {
               costPricePaise: Value(s.$5),
               stockBaseQty: Value(s.$6),
               lowStockThresholdBaseQty: Value(s.$7),
-              isDemo: const Value(true),
+              isDemo: Value(isDemo),
               createdAt: now,
               updatedAt: now,
             ),
             mode: InsertMode.insertOrIgnore,
           );
-      if (inserted > 0 && s.$6 != 0) {
+      if (inserted <= 0) continue;
+
+      StockMovement? opening;
+      if (s.$6 != 0) {
+        final mid = _uuid.v4();
         await db
             .into(db.stockMovements)
             .insert(
               StockMovementsCompanion.insert(
-                id: _uuid.v4(),
+                id: mid,
                 storeId: storeId,
                 productId: pid,
                 idempotencyKey: 'starter-opening-$storeId-$slug',
@@ -596,7 +605,15 @@ abstract final class SeedData {
               ),
               mode: InsertMode.insertOrIgnore,
             );
+        opening = await (db.select(
+          db.stockMovements,
+        )..where((t) => t.id.equals(mid))).getSingleOrNull();
       }
+      final product = await (db.select(
+        db.products,
+      )..where((t) => t.id.equals(pid))).getSingle();
+      created.add((product: product, openingMovement: opening));
     }
+    return created;
   }
 }

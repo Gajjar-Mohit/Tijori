@@ -147,11 +147,7 @@ class SupabaseSyncAdapter implements RemoteSyncAdapter {
 ///     `stock_entry_items`, `stock_movements`, `khata_entries`):
 ///     never overwritten — merged as insert-or-ignore union by PK/idempotency key.
 class SyncService {
-  SyncService({
-    required this._db,
-    required this._repo,
-    required this._adapter,
-  });
+  SyncService({required this._db, required this._repo, required this._adapter});
 
   final AppDatabase _db;
   final ShopRepository _repo;
@@ -229,10 +225,7 @@ class SyncService {
           failed += 1;
           lastError = _friendlySyncError(e);
           await _repo.recordOutboxFailure(item.id, lastError);
-          AppLogger.warn(
-            'Sync',
-            'Outbox item ${item.id} failed: $lastError',
-          );
+          AppLogger.warn('Sync', 'Outbox item ${item.id} failed: $lastError');
           // Stop FIFO push on transient connection/paused/quota failure so
           // dependent items (e.g. bill referencing new product) stay ordered.
           if (_isFatalTransportError(e)) {
@@ -304,10 +297,7 @@ class SyncService {
               ..where((t) => t.entityType.equals(entityType)))
             .getSingleOrNull();
     if (row == null) return null;
-    return SyncPageCursor(
-      updatedAt: row.lastUpdatedAt.toUtc(),
-      id: row.lastId,
-    );
+    return SyncPageCursor(updatedAt: row.lastUpdatedAt.toUtc(), id: row.lastId);
   }
 
   Future<void> _saveCursor(

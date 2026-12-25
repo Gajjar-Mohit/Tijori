@@ -7,6 +7,7 @@ import '../../../app/theme.dart';
 import '../../../core/l10n/catalog_localizer.dart';
 import '../../../data/database/app_database.dart';
 import '../../../l10n/app_localizations.dart';
+import '../application/auth_controller.dart';
 
 /// `[00.2 Shop]` Register Store & Switcher screen.
 /// Lets owners create one or more stores (Kirana, Stationery, General, Medical)
@@ -21,9 +22,10 @@ class StoreSetupScreen extends ConsumerStatefulWidget {
 class _StoreSetupScreenState extends ConsumerState<StoreSetupScreen> {
   final _nameCtrl = TextEditingController();
   final _areaCtrl = TextEditingController();
-  String _category = 'stationery';
+  String _category = 'kirana';
   bool _seedStarterItems = true;
   bool _saving = false;
+  String? _error;
 
   static const _categories = [
     ('kirana', Icons.storefront_rounded),
@@ -41,7 +43,10 @@ class _StoreSetupScreenState extends ConsumerState<StoreSetupScreen> {
 
   Future<void> _addStore() async {
     if (_saving || _nameCtrl.text.trim().isEmpty) return;
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     try {
       await ref
           .read(shopRepositoryProvider)
@@ -54,6 +59,9 @@ class _StoreSetupScreenState extends ConsumerState<StoreSetupScreen> {
           );
       _nameCtrl.clear();
       _areaCtrl.clear();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -82,6 +90,17 @@ class _StoreSetupScreenState extends ConsumerState<StoreSetupScreen> {
             Text(l10n.addOneOrMoreStores, style: TijoriText.labelSm(context)),
           ],
         ),
+        actions: [
+          if (stores.isEmpty)
+            IconButton(
+              tooltip: l10n.signOut,
+              icon: const Icon(Icons.logout_rounded),
+              onPressed: () async {
+                await ref.read(authControllerProvider).signOut();
+                if (context.mounted) context.go('/auth');
+              },
+            ),
+        ],
       ),
       body: SafeArea(
         child: ListView(
@@ -144,6 +163,14 @@ class _StoreSetupScreenState extends ConsumerState<StoreSetupScreen> {
                       value: _seedStarterItems,
                       onChanged: (v) => setState(() => _seedStarterItems = v),
                     ),
+                    if (_error != null) ...[
+                      const SizedBox(height: TijoriSpacing.sm),
+                      Text(
+                        _error!,
+                        style: TijoriText.labelMd(context)
+                            .copyWith(color: TijoriColors.danger),
+                      ),
+                    ],
                     const SizedBox(height: TijoriSpacing.sm),
                     OutlinedButton.icon(
                       onPressed: _saving ? null : _addStore,
