@@ -180,7 +180,11 @@ class FakeIntentParser implements IntentParser {
     String languageCode = 'en',
   }) async {
     final text = transcript.trim();
-    final lower = text.toLowerCase();
+    // Normalize punctuation and Hindi/Gujarati/English number words so real
+    // Sarvam `saaras:v4` transcripts like "Ek kilo aata, do kilo cheeni." parse
+    // cleanly without spending extra LLM credits.
+    final normalized = _normalizeSpokenText(text);
+    final lower = normalized.toLowerCase();
 
     if (lower.isEmpty || lower.contains('shor') || lower.contains('noise')) {
       return UnknownCommand(
@@ -302,8 +306,8 @@ class FakeIntentParser implements IntentParser {
     }
 
     // Comma-separated bill items: e.g. "3 kilo aata, 4 kilo toor dal, aadha kilo jeera, 2 kilo cheeni, 1 litre tel"
-    final segments = text
-        .split(RegExp(r',|and|\baur\b', caseSensitive: false))
+    final segments = normalized
+        .split(RegExp(r',|\band\b|\baur\b|\bane\b|;', caseSensitive: false))
         .map((e) => e.trim())
         .where((e) => e.isNotEmpty)
         .toList();
@@ -324,9 +328,138 @@ class FakeIntentParser implements IntentParser {
     );
   }
 
+  /// Strips trailing punctuation and converts Hindi/Gujarati/English number
+  /// words to digits so deterministic parsing handles real ASR output.
+  String _normalizeSpokenText(String raw) {
+    var s = raw
+        .replaceAll(RegExp(r'[।?!]'), ' ')
+        .replaceAll(RegExp(r'\.(?=\s|$)'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+
+    const wordToNum = <String, String>{
+      // Special Hindi/Gujarati fractions
+      'dedh': '1.5',
+      'dhed': '1.5',
+      'dhai': '2.5',
+      'adhi': '0.5',
+      'aadha': '0.5',
+      'adha': '0.5',
+      'aadhi': '0.5',
+      'ardho': '0.5',
+      'ardhi': '0.5',
+      'half': '0.5',
+      'sawa': '1.25',
+      'sava': '1.25',
+      'pao': '0.25',
+      'paav': '0.25',
+      'pav': '0.25',
+      'pauna': '0.75',
+      // 0-10 & common tens (Hindi, Gujarati, English)
+      'ek': '1',
+      'one': '1',
+      'do': '2',
+      'be': '2',
+      'two': '2',
+      'teen': '3',
+      'tin': '3',
+      'tran': '3',
+      'three': '3',
+      'chaar': '4',
+      'char': '4',
+      'four': '4',
+      'paanch': '5',
+      'panch': '5',
+      'paach': '5',
+      'five': '5',
+      'chhah': '6',
+      'chheh': '6',
+      'cheh': '6',
+      'chhe': '6',
+      'chha': '6',
+      'six': '6',
+      'saat': '7',
+      'sat': '7',
+      'seven': '7',
+      'aath': '8',
+      'ath': '8',
+      'eight': '8',
+      'nau': '9',
+      'nav': '9',
+      'nine': '9',
+      'das': '10',
+      'dus': '10',
+      'ten': '10',
+      'pandrah': '15',
+      'pandar': '15',
+      'bees': '20',
+      'vis': '20',
+      'pachchees': '25',
+      'pachis': '25',
+      'tees': '30',
+      'tris': '30',
+      'sau': '100',
+      'so': '100',
+      'pachas': '50',
+      'pachaas': '50',
+      'hazar': '1000',
+      'hazaar': '1000',
+      // Common spoken unit aliases
+      'kilogram': 'kg',
+      'kilograms': 'kg',
+      'kilos': 'kg',
+      'kilo': 'kg',
+      'killo': 'kg',
+      'gram': 'g',
+      'grams': 'g',
+      'gramme': 'g',
+      'grms': 'g',
+      'litre': 'litre',
+      'liter': 'litre',
+      'liters': 'litre',
+      'litres': 'litre',
+      'litar': 'litre',
+      'leetar': 'litre',
+      'piece': 'pc',
+      'pieces': 'pc',
+      'pis': 'pc',
+      'nag': 'pc',
+      'packet': 'pc',
+      'packets': 'pc',
+      // Common ASR phonetic spellings so existing seeded catalogs match cleanly
+      'tuar': 'toor',
+      'tuvar': 'toor',
+      'tuver': 'toor',
+      'daal': 'dal',
+      'aato': 'aata',
+      'atta': 'aata',
+      'aatta': 'aata',
+      'chini': 'cheeni',
+      'shakar': 'cheeni',
+      'jira': 'jeera',
+      'tail': 'tel',
+    };
+
+    // Match word boundaries case-insensitively.
+    final pattern = RegExp(
+      r'\b(' + wordToNum.keys.join('|') + r')\b',
+      caseSensitive: false,
+    );
+    s = s.replaceAllMapped(pattern, (m) {
+      final key = m.group(1)!.toLowerCase();
+      return wordToNum[key] ?? m.group(1)!;
+    });
+    return s;
+  }
+
   ParsedItemInput? _parseBillSegment(String segment) {
-    final s = segment.trim().toLowerCase();
-    // "aadha kilo jeera" -> 500 g
+    final s = segment
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9.\s]'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    // "0.5 kg jeera" (after normalization from "aadha kilo jeera") -> 500 g
     final halfMatch = RegExp(
       r'^(?:aadha|adha|half)\s+(kilo|kg|litre|liter|l)\s+(.+)$',
     ).firstMatch(s);

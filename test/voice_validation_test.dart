@@ -155,4 +155,37 @@ void main() {
       expect(fixed.hasDoubts, isFalse);
     },
   );
+
+  test(
+    'parses real Sarvam Romanized transcripts with Hindi/Gujarati number words',
+    () async {
+      final c1 = await parser.parse(
+        transcript: 'Ek kilo aata, do kilo cheeni.',
+        currentDraft: const BillDraft(idempotencyKey: 'k4'),
+      );
+      final o1 = validator.apply(
+        command: c1,
+        draft: const BillDraft(idempotencyKey: 'k4'),
+        catalog: catalog,
+      );
+      expect(o1, isA<DraftUpdatedOutcome>());
+      final d1 = (o1 as DraftUpdatedOutcome).draft;
+      expect(d1.lines.length, 2);
+      expect(d1.totalPaise, 4200 + 9000);
+
+      final c2 = await parser.parse(
+        transcript: 'Teen kilo aata, chaar kilo tuar daal.',
+        currentDraft: const BillDraft(idempotencyKey: 'k5'),
+      );
+      final o2 = validator.apply(
+        command: c2,
+        draft: const BillDraft(idempotencyKey: 'k5'),
+        catalog: catalog,
+      );
+      expect(o2, isA<DraftUpdatedOutcome>());
+      final d2 = (o2 as DraftUpdatedOutcome).draft;
+      expect(d2.lines.length, 2);
+      expect(d2.totalPaise, 12600 + 56000);
+    },
+  );
 }

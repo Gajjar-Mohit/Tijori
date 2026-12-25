@@ -23,12 +23,15 @@ Future<void> main() async {
           localStorage: SecureSessionStorage(),
         ),
       );
+      SupabaseConfig.initError = null;
       AppLogger.info('Boot', 'Supabase initialized with secure storage');
     } catch (e) {
+      SupabaseConfig.initError = 'Supabase init failed: ${e.runtimeType}';
       AppLogger.warn('Boot', 'Supabase init skipped: $e');
     }
   } else if (SupabaseConfig.isConfigured &&
       !SupabaseConfig.looksSafePublicKey) {
+    SupabaseConfig.initError = 'Unsafe key refused on client.';
     AppLogger.warn(
       'Boot',
       'Refused unsafe Supabase key on client; running offline-only.',

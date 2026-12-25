@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
+import '../../../core/config/supabase_config.dart';
 import '../../../data/sync/sync_service.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/demo_badge.dart';
@@ -157,7 +158,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       Text(
                         cloudConfigured
                             ? 'Enter your email to get a one-time sign-in code. Your shop data stays backed up securely.'
-                            : 'Cloud keys are not set in this build. Use offline demo mode for local testing.',
+                            : (SupabaseConfig.unavailableReason ??
+                                  'Cloud keys are not set in this build. Use offline demo mode for local testing.'),
                         style: TijoriText.body(context)
                             .copyWith(color: TijoriColors.muted),
                       ),

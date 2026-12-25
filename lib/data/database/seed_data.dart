@@ -154,7 +154,7 @@ abstract final class SeedData {
       final toorDalId = await addProduct(
         key: 'demo-prod-toor-dal',
         name: 'Toor dal',
-        aliases: 'toor,dal,daal,tur,arhar,तुअर,दाल,તુવેર',
+        aliases: 'toor,tuar,dal,daal,tur,arhar,तुअर,दाल,તુવેર',
         unitKey: 'weight',
         sellingPaise: 14000,
         costPaise: 12800,
