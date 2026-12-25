@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/sarvam/sarvam_intent_parser.dart';
 import '../../data/sarvam/sarvam_key_storage.dart';
 import '../../data/sarvam/sarvam_stt_service.dart';
 import 'bill_photo_reader.dart';
@@ -27,7 +28,11 @@ final speechToTextProvider = Provider<SpeechToText>((ref) {
 });
 
 final intentParserProvider = Provider<IntentParser>((ref) {
-  return FakeIntentParser();
+  final apiKey = ref.watch(sarvamApiKeyProvider);
+  if (apiKey == null || apiKey.isEmpty) return FakeIntentParser();
+  final parser = SarvamIntentParser(apiKey: apiKey, local: FakeIntentParser());
+  ref.onDispose(parser.dispose);
+  return parser;
 });
 
 final textToSpeechProvider = Provider<TextToSpeech>((ref) {

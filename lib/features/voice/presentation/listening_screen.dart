@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +9,7 @@ import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/money/money.dart';
 import '../../../core/units/units.dart';
 import '../../../core/voice/fake_voice_services.dart';
+import '../../../core/voice/speech_to_text.dart';
 import '../../../core/voice/voice_providers.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/bill_row.dart';
@@ -30,9 +33,13 @@ class ListeningScreen extends ConsumerStatefulWidget {
 }
 
 class _ListeningScreenState extends ConsumerState<ListeningScreen> {
+  late final VoiceSessionController _session;
+  late SpeechToText _stt;
+
   @override
   void initState() {
     super.initState();
+    _session = ref.read(voiceSessionControllerProvider.notifier);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctrl = ref.read(voiceSessionControllerProvider.notifier);
       final scenarioId = widget.initialScenarioId;
@@ -48,11 +55,18 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
   }
 
   @override
+  void dispose() {
+    unawaited(_session.cancelListening(_stt));
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final session = ref.watch(voiceSessionControllerProvider);
     final draft = ref.watch(billDraftControllerProvider);
     final stt = ref.watch(speechToTextProvider);
+    _stt = stt;
     final isSttDemo = stt.isDemo;
 
     ref.listen<VoiceSessionState>(voiceSessionControllerProvider, (_, next) {
@@ -308,8 +322,7 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
                       final ctrl = ref.read(
                         voiceSessionControllerProvider.notifier,
                       );
-                      if (session.mode == VoiceSessionMode.listening &&
-                          !isSttDemo) {
+                      if (stt.isListening && !isSttDemo) {
                         ctrl.stopListening();
                       } else {
                         ctrl.startListening();
@@ -324,7 +337,11 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
                             .read(voiceSessionControllerProvider.notifier)
                             .stopListening();
                         if (!context.mounted) return;
-                        if (draft.lines.isNotEmpty) {
+                        // Read again: the last phrase may have just been added.
+                        if (ref
+                            .read(billDraftControllerProvider)
+                            .lines
+                            .isNotEmpty) {
                           context.pushReplacement('/confirm');
                         } else if (isSttDemo) {
                           context.pop();
