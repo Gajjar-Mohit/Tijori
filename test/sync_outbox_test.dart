@@ -296,4 +296,37 @@ void main() {
     expect(res.ok, isTrue);
     expect(res.pushedCount, 7);
   });
+
+  test(
+    'demo-to-real sign-in clears demo rows and real starter items queue for sync',
+    () async {
+      await SeedData.resetAndSeed(db, markOnboardingDone: true);
+      expect(await repo.getStores(), isNotEmpty);
+
+      // Real Supabase sign-in clears demo seed data while keeping language & onboarding.
+      await repo.signIn(userId: 'auth-user-123', email: 'owner@shop.com');
+      expect(await repo.getStores(), isEmpty);
+      final settings = await repo.getSettings();
+      expect(settings?.ownerUserId, 'auth-user-123');
+      expect(settings?.demoMode, isFalse);
+      expect(settings?.activeStoreId, isNull);
+
+      // Creating a real store with starter items enqueues store + products + opening stock.
+      final store = await repo.createStore(
+        name: 'Patel Kirana',
+        category: 'kirana',
+        seedStarterItems: true,
+      );
+      final products = await repo.getProducts(storeId: store.id);
+      expect(products.length, 3);
+      expect(products.every((p) => !p.isDemo), isTrue);
+
+      final pending = await repo.getPendingOutbox();
+      // 1 store + 3 starter products + 3 opening stock movements = 7 outbox items.
+      expect(pending.length, 7);
+      final res = await sync.syncNow();
+      expect(res.ok, isTrue);
+      expect(res.pushedCount, 7);
+    },
+  );
 }
