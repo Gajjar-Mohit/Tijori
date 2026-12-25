@@ -5,17 +5,17 @@ import '../l10n/app_localizations.dart';
 import '../shared/widgets/voice_dial.dart';
 import 'theme.dart';
 
-/// Persistent bottom navigation shell:
-/// Counter, Stock, (Voice Dial), Khata, Hisaab, Profile.
+/// Persistent bottom navigation shell with the Voice Dial dead-center:
+/// Counter | Stock | (Voice Dial) | Khata | Profile.
 class ScaffoldShell extends StatelessWidget {
   const ScaffoldShell({super.key, required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
 
-  void _goBranch(int index) {
+  void _goBranch(int branchIndex) {
     navigationShell.goBranch(
-      index,
-      initialLocation: index == navigationShell.currentIndex,
+      branchIndex,
+      initialLocation: branchIndex == navigationShell.currentIndex,
     );
   }
 
@@ -33,7 +33,7 @@ class ScaffoldShell extends StatelessWidget {
             border: Border(top: BorderSide(color: TijoriColors.hairline)),
           ),
           padding: const EdgeInsets.symmetric(
-            horizontal: TijoriSpacing.xs,
+            horizontal: TijoriSpacing.sm,
             vertical: TijoriSpacing.xs,
           ),
           child: SizedBox(
@@ -53,12 +53,13 @@ class ScaffoldShell extends StatelessWidget {
                   onTap: () => _goBranch(1),
                 ),
                 SizedBox(
-                  width: 58,
+                  width: 64,
                   child: Center(
                     heightFactor: 1,
                     child: VoiceDial(
+                      key: const Key('bottom_voice_dial'),
                       state: VoiceDialState.idle,
-                      size: 54,
+                      size: 56,
                       showGlow: false,
                       semanticLabel: l10n.speakToCreateBill,
                       onTap: () => context.push('/listening'),
@@ -70,12 +71,6 @@ class ScaffoldShell extends StatelessWidget {
                   label: l10n.navKhata,
                   selected: current == 2,
                   onTap: () => _goBranch(2),
-                ),
-                _NavItem(
-                  icon: Icons.receipt_long_rounded,
-                  label: l10n.navHisaab,
-                  selected: current == 3,
-                  onTap: () => _goBranch(3),
                 ),
                 _NavItem(
                   icon: Icons.person_outline_rounded,
@@ -126,7 +121,7 @@ class _NavItem extends StatelessWidget {
                 Icon(
                   selected ? (activeIcon ?? icon) : icon,
                   color: color,
-                  size: 22,
+                  size: 24,
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -135,7 +130,6 @@ class _NavItem extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TijoriText.labelSm(context).copyWith(
                     color: color,
-                    fontSize: 11,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                   ),
                 ),

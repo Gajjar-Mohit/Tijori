@@ -51,9 +51,9 @@ class CounterScreen extends ConsumerWidget {
                     const SizedBox(width: TijoriSpacing.xs),
                   ],
                   IconButton(
-                    tooltip: l10n.settings,
-                    icon: const Icon(Icons.settings_outlined),
-                    onPressed: () => context.push('/settings'),
+                    tooltip: l10n.navHisaab,
+                    icon: const Icon(Icons.receipt_long_outlined),
+                    onPressed: () => context.go('/hisaab'),
                   ),
                 ],
               ),

@@ -128,6 +128,11 @@ void main() {
       final navBarRect = tester.getRect(find.byType(SafeArea).last);
       expect(navBarRect.height, lessThanOrEqualTo(100));
       expect(navBarRect.top, greaterThan(700));
+
+      final dialRect = tester.getRect(
+        find.byKey(const Key('bottom_voice_dial')),
+      );
+      expect(dialRect.center.dx, closeTo(195.0, 1.0));
     },
   );
 
@@ -163,6 +168,11 @@ void main() {
       final navBarRect = tester.getRect(find.byType(SafeArea).last);
       expect(navBarRect.height, lessThanOrEqualTo(100));
       expect(navBarRect.top, greaterThan(700));
+
+      final dialRect = tester.getRect(
+        find.byKey(const Key('bottom_voice_dial')),
+      );
+      expect(dialRect.center.dx, closeTo(195.0, 1.0));
     },
   );
 }
