@@ -108,7 +108,7 @@ abstract final class BillReceiptHelper {
             ),
             pw.SizedBox(height: 2),
             pw.Text(
-              'Bill ${bill.billNumber} · ${bill.paymentMode.toUpperCase()}',
+              'Bill ${bill.billNumber} | ${bill.paymentMode.toUpperCase()}',
               style: const pw.TextStyle(fontSize: 10),
             ),
             pw.Divider(),
@@ -125,7 +125,7 @@ abstract final class BillReceiptHelper {
                       ),
                     ),
                     pw.Text(
-                      formatInr(item.lineTotalPaise),
+                      _pdfInr(item.lineTotalPaise),
                       style: pw.TextStyle(
                         fontSize: 10,
                         fontWeight: pw.FontWeight.bold,
@@ -146,7 +146,7 @@ abstract final class BillReceiptHelper {
                   ),
                 ),
                 pw.Text(
-                  formatInr(bill.totalPaise),
+                  _pdfInr(bill.totalPaise),
                   style: pw.TextStyle(
                     fontSize: 13,
                     fontWeight: pw.FontWeight.bold,
@@ -157,13 +157,13 @@ abstract final class BillReceiptHelper {
             if (bill.paymentMode == 'cash' && bill.cashReceivedPaise > 0) ...[
               pw.SizedBox(height: 4),
               pw.Text(
-                'Cash: ${formatInr(bill.cashReceivedPaise)}  |  Change: ${formatInr(bill.changePaise)}',
+                'Cash: ${_pdfInr(bill.cashReceivedPaise)}  |  Change: ${_pdfInr(bill.changePaise)}',
                 style: const pw.TextStyle(fontSize: 9),
               ),
             ],
             pw.SizedBox(height: 8),
             pw.Text(
-              'Thank you! — Tijori',
+              'Thank you! - Tijori',
               textAlign: pw.TextAlign.center,
               style: const pw.TextStyle(fontSize: 9),
             ),
@@ -173,6 +173,8 @@ abstract final class BillReceiptHelper {
     );
     return doc.save();
   }
+
+  static String _pdfInr(int paise) => formatInr(paise).replaceAll('₹', 'Rs. ');
 
   static Future<void> printBill({
     required String shopName,

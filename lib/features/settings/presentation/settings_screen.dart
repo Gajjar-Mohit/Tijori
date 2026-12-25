@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
 import '../../../core/l10n/supported_languages.dart';
+import '../../../data/sarvam/sarvam_key_storage.dart';
 import '../../../data/sync/backup_export.dart';
 import '../../../data/sync/sync_service.dart';
 import '../../../l10n/app_localizations.dart';
@@ -23,12 +24,15 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final _shopCtrl = TextEditingController();
+  final _sarvamKeyCtrl = TextEditingController();
   bool _loaded = false;
   bool _syncing = false;
+  bool _obscureSarvam = true;
 
   @override
   void dispose() {
     _shopCtrl.dispose();
+    _sarvamKeyCtrl.dispose();
     super.dispose();
   }
 
@@ -180,6 +184,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SizedBox(height: TijoriSpacing.md),
 
+            // Sarvam AI API Key (stored strictly in secure storage)
+            _buildSarvamCard(context),
+            const SizedBox(height: TijoriSpacing.md),
+
             // Cloud sync & local backup export
             _buildSyncAndBackupCard(context, settings),
             const SizedBox(height: TijoriSpacing.md),
@@ -281,6 +289,101 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               },
               icon: const Icon(Icons.delete_sweep_outlined),
               label: Text(l10n.resetDemoData),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSarvamCard(BuildContext context) {
+    final savedKey = ref.watch(sarvamApiKeyProvider);
+    final configured = savedKey != null && savedKey.isNotEmpty;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(TijoriSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Sarvam AI (Saaras v4)',
+                  style: TijoriText.titleMd(context),
+                ),
+                Text(
+                  configured ? 'Active' : 'Demo mode',
+                  style: TijoriText.labelSm(context).copyWith(
+                    color: configured
+                        ? TijoriColors.success
+                        : TijoriColors.tertiary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: TijoriSpacing.xs),
+            Text(
+              'Stored only in secure device storage. Never logged, synced, or committed.',
+              style: TijoriText.labelSm(context),
+            ),
+            const SizedBox(height: TijoriSpacing.sm),
+            TextField(
+              controller: _sarvamKeyCtrl,
+              obscureText: _obscureSarvam,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: InputDecoration(
+                labelText: configured
+                    ? 'Replace Sarvam API key'
+                    : 'Sarvam API subscription key',
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscureSarvam
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                  onPressed: () =>
+                      setState(() => _obscureSarvam = !_obscureSarvam),
+                ),
+              ),
+            ),
+            const SizedBox(height: TijoriSpacing.sm),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () async {
+                      final key = _sarvamKeyCtrl.text.trim();
+                      if (key.isEmpty) return;
+                      await ref.read(sarvamApiKeyProvider.notifier).save(key);
+                      _sarvamKeyCtrl.clear();
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Sarvam key saved securely'),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.key_rounded, size: 18),
+                    label: const Text('Save key'),
+                  ),
+                ),
+                if (configured) ...[
+                  const SizedBox(width: TijoriSpacing.sm),
+                  OutlinedButton(
+                    onPressed: () async {
+                      await ref.read(sarvamApiKeyProvider.notifier).clear();
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Sarvam key cleared')),
+                      );
+                    },
+                    child: const Text('Clear'),
+                  ),
+                ],
+              ],
             ),
           ],
         ),

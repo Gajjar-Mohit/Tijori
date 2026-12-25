@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
 import '../../../core/l10n/supported_languages.dart';
+import '../../../core/voice/voice_providers.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/demo_badge.dart';
 import '../../../shared/widgets/tijori_logo.dart';
@@ -159,8 +160,10 @@ class _FirstRunScreenState extends ConsumerState<FirstRunScreen> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        DemoBadge(label: l10n.demoTrial),
-                        const SizedBox(height: TijoriSpacing.md),
+                        if (ref.watch(speechToTextProvider).isDemo) ...[
+                          DemoBadge(label: l10n.demoTrial),
+                          const SizedBox(height: TijoriSpacing.md),
+                        ],
                         Text(
                           l10n.speakYourFirstBill,
                           style: TijoriText.headline(context),

@@ -7,6 +7,7 @@ import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/money/money.dart';
 import '../../../core/units/units.dart';
 import '../../../core/voice/fake_voice_services.dart';
+import '../../../core/voice/voice_providers.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/bill_row.dart';
 import '../../../shared/widgets/demo_badge.dart';
@@ -51,6 +52,8 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
     final l10n = AppLocalizations.of(context)!;
     final session = ref.watch(voiceSessionControllerProvider);
     final draft = ref.watch(billDraftControllerProvider);
+    final stt = ref.watch(speechToTextProvider);
+    final isSttDemo = stt.isDemo;
 
     ref.listen<VoiceSessionState>(voiceSessionControllerProvider, (_, next) {
       final target = next.pendingNavigateTo;
@@ -168,7 +171,7 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
                                 ],
                               ),
                             ),
-                            DemoBadge(label: l10n.demo),
+                            if (isSttDemo) DemoBadge(label: l10n.demo),
                           ],
                         ),
                         const SizedBox(height: TijoriSpacing.xs),
@@ -284,7 +287,7 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
                     ),
                   ],
 
-                  const VoiceDebugPanel(),
+                  if (isSttDemo) const VoiceDebugPanel(),
                 ],
               ),
             ),
@@ -301,20 +304,29 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
                   VoiceDial(
                     state: dialState,
                     size: TijoriSpacing.dialMedium,
-                    onTap: () => ref
-                        .read(voiceSessionControllerProvider.notifier)
-                        .startListening(),
+                    onTap: () {
+                      final ctrl = ref.read(
+                        voiceSessionControllerProvider.notifier,
+                      );
+                      if (session.mode == VoiceSessionMode.listening &&
+                          !isSttDemo) {
+                        ctrl.stopListening();
+                      } else {
+                        ctrl.startListening();
+                      }
+                    },
                   ),
                   const SizedBox(width: TijoriSpacing.md),
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () {
-                        ref
+                      onPressed: () async {
+                        await ref
                             .read(voiceSessionControllerProvider.notifier)
                             .stopListening();
+                        if (!context.mounted) return;
                         if (draft.lines.isNotEmpty) {
                           context.pushReplacement('/confirm');
-                        } else {
+                        } else if (isSttDemo) {
                           context.pop();
                         }
                       },
