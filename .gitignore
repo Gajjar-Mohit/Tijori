@@ -50,3 +50,6 @@ app.*.map.json
 # Local prompt markdown files (do not push)
 *prompt*.md
 *Prompt*.md
+
+# Local device screenshots for bug triage
+device-ss/

@@ -33,44 +33,48 @@ class ScaffoldShell extends StatelessWidget {
             horizontal: TijoriSpacing.sm,
             vertical: TijoriSpacing.xs,
           ),
-          child: Row(
-            children: [
-              _NavItem(
-                icon: Icons.storefront_rounded,
-                label: 'Counter',
-                selected: current == 0,
-                onTap: () => _goBranch(0),
-              ),
-              _NavItem(
-                icon: Icons.inventory_2_rounded,
-                label: 'Stock',
-                selected: current == 1,
-                onTap: () => _goBranch(1),
-              ),
-              Expanded(
-                child: Center(
-                  child: VoiceDial(
-                    state: VoiceDialState.idle,
-                    size: TijoriSpacing.dialSmall,
-                    showGlow: false,
-                    semanticLabel: 'Speak to create a bill',
-                    onTap: () => context.push('/listening'),
+          child: SizedBox(
+            height: TijoriSpacing.dialSmall + TijoriSpacing.sm,
+            child: Row(
+              children: [
+                _NavItem(
+                  icon: Icons.storefront_rounded,
+                  label: 'Counter',
+                  selected: current == 0,
+                  onTap: () => _goBranch(0),
+                ),
+                _NavItem(
+                  icon: Icons.inventory_2_rounded,
+                  label: 'Stock',
+                  selected: current == 1,
+                  onTap: () => _goBranch(1),
+                ),
+                Expanded(
+                  child: Center(
+                    heightFactor: 1,
+                    child: VoiceDial(
+                      state: VoiceDialState.idle,
+                      size: TijoriSpacing.dialSmall,
+                      showGlow: false,
+                      semanticLabel: 'Speak to create a bill',
+                      onTap: () => context.push('/listening'),
+                    ),
                   ),
                 ),
-              ),
-              _NavItem(
-                icon: Icons.menu_book_rounded,
-                label: 'Khata',
-                selected: current == 2,
-                onTap: () => _goBranch(2),
-              ),
-              _NavItem(
-                icon: Icons.receipt_long_rounded,
-                label: 'Hisaab',
-                selected: current == 3,
-                onTap: () => _goBranch(3),
-              ),
-            ],
+                _NavItem(
+                  icon: Icons.menu_book_rounded,
+                  label: 'Khata',
+                  selected: current == 2,
+                  onTap: () => _goBranch(2),
+                ),
+                _NavItem(
+                  icon: Icons.receipt_long_rounded,
+                  label: 'Hisaab',
+                  selected: current == 3,
+                  onTap: () => _goBranch(3),
+                ),
+              ],
+            ),
           ),
         ),
       ),

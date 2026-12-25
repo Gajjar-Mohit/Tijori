@@ -66,36 +66,47 @@ class CounterScreen extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              "Today's sales",
-                              style: TijoriText.labelMd(context),
+                            Expanded(
+                              child: Text(
+                                "Today's sales",
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TijoriText.labelMd(context),
+                              ),
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: TijoriSpacing.sm,
-                                vertical: TijoriSpacing.xs,
-                              ),
-                              decoration: BoxDecoration(
-                                color: TijoriColors.successSoft,
-                                borderRadius: TijoriRadius.fullAll,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.trending_up_rounded,
-                                    size: 16,
-                                    color: TijoriColors.success,
-                                  ),
-                                  const SizedBox(width: TijoriSpacing.xs),
-                                  Text(
-                                    'Counter active',
-                                    style: TijoriText.labelSm(context)
-                                        .copyWith(color: TijoriColors.success),
-                                  ),
-                                ],
+                            const SizedBox(width: TijoriSpacing.sm),
+                            Flexible(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: TijoriSpacing.sm,
+                                  vertical: TijoriSpacing.xs,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: TijoriColors.successSoft,
+                                  borderRadius: TijoriRadius.fullAll,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.trending_up_rounded,
+                                      size: 16,
+                                      color: TijoriColors.success,
+                                    ),
+                                    const SizedBox(width: TijoriSpacing.xs),
+                                    Flexible(
+                                      child: Text(
+                                        'Counter active',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TijoriText.labelSm(
+                                          context,
+                                        ).copyWith(color: TijoriColors.success),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ],

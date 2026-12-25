@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tijori/app/app.dart';
 import 'package:tijori/app/app_providers.dart';
 import 'package:tijori/app/theme.dart';
 import 'package:tijori/core/units/units.dart';
@@ -86,5 +87,74 @@ void main() {
       find.widgetWithText(ElevatedButton, 'Yes, save bill'),
     );
     expect(saveBtnAfter.onPressed, isNotNull);
+  });
+
+  testWidgets(
+    'ScaffoldShell bottom bar stays compact and Counter body is visible',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = AppDatabase(NativeDatabase.memory());
+      await SeedData.resetAndSeed(db, markOnboardingDone: true);
+      addTearDown(db.close);
+
+      final container = ProviderContainer(
+        overrides: [appDatabaseProvider.overrideWithValue(db)],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const TijoriApp(useGoogleFonts: false),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text("Today's sales"), findsOneWidget);
+      expect(find.text('Speak to create a bill'), findsOneWidget);
+      expect(find.text('Counter'), findsOneWidget);
+
+      final navBarRect = tester.getRect(find.byType(SafeArea).last);
+      expect(navBarRect.height, lessThanOrEqualTo(100));
+      expect(navBarRect.top, greaterThan(700));
+    },
+  );
+
+  testWidgets('ScaffoldShell bottom bar stays compact and Counter body is visible', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final db = AppDatabase(NativeDatabase.memory());
+    await SeedData.resetAndSeed(db, markOnboardingDone: true);
+    addTearDown(db.close);
+
+    final container = ProviderContainer(
+      overrides: [appDatabaseProvider.overrideWithValue(db)],
+    );
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const TijoriApp(useGoogleFonts: false),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text("Today's sales"), findsOneWidget);
+    expect(find.text('Speak to create a bill'), findsOneWidget);
+    expect(find.text('Counter'), findsOneWidget);
+
+    final navBarRect = tester.getRect(find.byType(SafeArea).last);
+    expect(navBarRect.height, lessThanOrEqualTo(100));
+    expect(navBarRect.top, greaterThan(700));
   });
 }
