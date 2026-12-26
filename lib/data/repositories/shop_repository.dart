@@ -57,6 +57,17 @@ class StockItemInput {
   );
 }
 
+/// Incoming stock whose purchase price is not known yet.
+class UnpricedStockInput {
+  const UnpricedStockInput({
+    required this.productId,
+    required this.baseQuantity,
+  });
+
+  final String productId;
+  final int baseQuantity;
+}
+
 /// Summary returned after saving a bill.
 class SavedBillResult {
   const SavedBillResult({
@@ -1007,6 +1018,150 @@ class ShopRepository {
         _db.stockEntries,
       )..where((t) => t.id.equals(entryId))).getSingle();
     });
+  }
+
+  /// Saves one received delivery in a single local transaction. Priced rows
+  /// become a stock entry; unpriced rows only add quantity (a stock
+  /// adjustment), so an unknown cost is never recorded as zero. Repeating
+  /// the same [idempotencyKey] changes nothing.
+  Future<void> receiveStock({
+    String? storeId,
+    required String idempotencyKey,
+    required String supplierName,
+    String? billRef,
+    List<StockItemInput> priced = const [],
+    List<UnpricedStockInput> unpriced = const [],
+    bool isDemo = false,
+  }) async {
+    if (priced.isEmpty && unpriced.isEmpty) {
+      throw const ValidationError('Add at least one stock item');
+    }
+    final sid = await _resolveStoreId(storeId);
+    await _db.transaction(() async {
+      if (priced.isNotEmpty) {
+        await saveStockEntry(
+          storeId: sid,
+          idempotencyKey: idempotencyKey,
+          supplierName: supplierName,
+          billRef: billRef,
+          items: priced,
+          isDemo: isDemo,
+        );
+      }
+      for (var i = 0; i < unpriced.length; i++) {
+        final item = unpriced[i];
+        if (item.baseQuantity <= 0) {
+          throw const ValidationError('Quantity must be greater than zero');
+        }
+        final key = '$idempotencyKey-unp-$i';
+        final done =
+            await (_db.select(_db.stockMovements)
+                  ..where((t) => t.storeId.equals(sid))
+                  ..where((t) => t.idempotencyKey.equals(key)))
+                .getSingleOrNull();
+        if (done != null) continue;
+        final product = await (_db.select(
+          _db.products,
+        )..where((t) => t.id.equals(item.productId))).getSingle();
+        final now = _nowUtc();
+        final movementId = _uuid.v4();
+        await _db
+            .into(_db.stockMovements)
+            .insert(
+              StockMovementsCompanion.insert(
+                id: movementId,
+                storeId: sid,
+                productId: item.productId,
+                idempotencyKey: key,
+                reason: 'adjustment',
+                deltaBaseQty: item.baseQuantity,
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+        await (_db.update(
+          _db.products,
+        )..where((t) => t.id.equals(item.productId))).write(
+          ProductsCompanion(
+            stockBaseQty: Value(product.stockBaseQty + item.baseQuantity),
+            updatedAt: Value(now),
+          ),
+        );
+        if (!isDemo && !product.isDemo) {
+          await _enqueueOutbox(
+            entityType: 'stock_movement',
+            entityId: movementId,
+            storeId: sid,
+            operation: 'rpc',
+            idempotencyKey: 'sm-$key',
+            now: now,
+            payload: {
+              'p_movement_id': movementId,
+              'p_store_id': sid,
+              'p_product_id': item.productId,
+              'p_idempotency_key': key,
+              'p_reason': 'adjustment',
+              'p_delta_base_qty': item.baseQuantity,
+              'p_created_at': now.toIso8601String(),
+            },
+          );
+        }
+      }
+    });
+  }
+
+  /// Remembers a supplier's wording for a product so it matches next time.
+  Future<void> addProductAlias(String productId, String alias) async {
+    final clean = alias.replaceAll(',', ' ').trim().toLowerCase();
+    if (clean.isEmpty) return;
+    await _db.transaction(() async {
+      final p = await (_db.select(
+        _db.products,
+      )..where((t) => t.id.equals(productId))).getSingle();
+      final aliases = p.aliases
+          .split(',')
+          .map((a) => a.trim())
+          .where((a) => a.isNotEmpty)
+          .toList();
+      if (p.name.toLowerCase() == clean || aliases.contains(clean)) return;
+      // Reuses the product update path so the alias syncs to the cloud.
+      await upsertProduct(
+        id: p.id,
+        name: p.name,
+        unit: MeasureUnit.fromKey(p.unitKey),
+        sellingPricePaise: p.sellingPricePaise,
+        costPricePaise: p.costPricePaise,
+        stockBaseQty: p.stockBaseQty,
+        aliases: [...aliases, clean].join(','),
+      );
+    });
+  }
+
+  /// Whether this file, or this supplier's bill number, was already saved.
+  Future<bool> wasStockImported({
+    required String storeId,
+    required String keyPrefix,
+    String? supplierName,
+    String? billRef,
+  }) async {
+    final entries = await (_db.select(
+      _db.stockEntries,
+    )..where((t) => t.storeId.equals(storeId))).get();
+    final ref = billRef?.trim().toLowerCase() ?? '';
+    final supplier = supplierName?.trim().toLowerCase() ?? '';
+    if (entries.any(
+      (e) =>
+          e.idempotencyKey.startsWith(keyPrefix) ||
+          (ref.isNotEmpty &&
+              e.billRef?.toLowerCase() == ref &&
+              e.supplierName.toLowerCase() == supplier),
+    )) {
+      return true;
+    }
+    final movements = await (_db.select(
+      _db.stockMovements,
+    )..where((t) => t.storeId.equals(storeId))).get();
+    return movements.any((m) => m.idempotencyKey.startsWith(keyPrefix));
   }
 
   // --- Billing (Single Atomic Transaction + Idempotency + Reversals) ---
@@ -2122,7 +2277,10 @@ class ShopRepository {
   Future<List<OutboxData>> getPendingOutbox({int limit = 50}) {
     return (_db.select(_db.outbox)
           ..where((t) => t.syncedAt.isNull())
-          ..orderBy([(t) => OrderingTerm.asc(t.createdAt)])
+          ..orderBy([
+            (t) => OrderingTerm.asc(t.createdAt),
+            (t) => OrderingTerm.asc(const CustomExpression<int>('rowid')),
+          ])
           ..limit(limit))
         .get();
   }
@@ -2181,6 +2339,13 @@ class ShopRepository {
               ..where((t) => t.createdAt.isSmallerThanValue(end)))
             .get();
     final products = await getProducts(storeId: sid);
+    final reversedIds =
+        (await (_db.select(_db.bills)
+                  ..where((t) => t.storeId.equals(sid))
+                  ..where((t) => t.reversesBillId.isNotNull()))
+                .get())
+            .map((b) => b.reversesBillId)
+            .toSet();
 
     var totalSales = 0;
     var cash = 0;
@@ -2191,7 +2356,9 @@ class ShopRepository {
     var billCount = 0;
 
     for (final bill in bills) {
-      if (bill.status == 'completed') billCount += 1;
+      if (bill.status == 'completed' && !reversedIds.contains(bill.id)) {
+        billCount += 1;
+      }
       totalSales += bill.totalPaise;
       switch (bill.paymentMode) {
         case 'cash':

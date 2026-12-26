@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/sarvam/sarvam_intent_parser.dart';
 import '../../data/sarvam/sarvam_key_storage.dart';
 import '../../data/sarvam/sarvam_stt_service.dart';
-import 'bill_photo_reader.dart';
 import 'command_validator.dart';
 import 'fake_voice_services.dart';
 import 'intent_parser.dart';
@@ -37,10 +36,6 @@ final intentParserProvider = Provider<IntentParser>((ref) {
 
 final textToSpeechProvider = Provider<TextToSpeech>((ref) {
   return FakeTextToSpeech();
-});
-
-final billPhotoReaderProvider = Provider<BillPhotoReader>((ref) {
-  return FakeBillPhotoReader();
 });
 
 final commandValidatorProvider = Provider<CommandValidator>((ref) {

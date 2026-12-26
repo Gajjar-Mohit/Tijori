@@ -3,7 +3,6 @@ import 'dart:async';
 import '../../features/billing/domain/bill_draft.dart';
 import '../errors/app_error.dart';
 import '../units/units.dart';
-import 'bill_photo_reader.dart';
 import 'intent_parser.dart';
 import 'speech_to_text.dart';
 import 'text_to_speech.dart';
@@ -587,41 +586,5 @@ class FakeTextToSpeech implements TextToSpeech {
   @override
   Future<void> stop() async {
     _speaking = false;
-  }
-}
-
-/// Fake [BillPhotoReader] matching Stitch's "New Stock — Supplier Bill #418" screen.
-class FakeBillPhotoReader implements BillPhotoReader {
-  @override
-  bool get isDemo => true;
-
-  @override
-  Future<SupplierBillDraft> readSupplierBill({String? imagePath}) async {
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    return const SupplierBillDraft(
-      supplierName: 'Shreeji Wholesale',
-      billRef: 'Bill #418',
-      isDemo: true,
-      rows: [
-        ParsedStockRow(
-          rawName: 'Cheeni',
-          baseQuantity: 50000,
-          unit: MeasureUnit.weight,
-          unitCostPaise: 4100,
-        ),
-        ParsedStockRow(
-          rawName: 'Tel',
-          baseQuantity: 30000,
-          unit: MeasureUnit.volume,
-          unitCostPaise: 14800,
-        ),
-        ParsedStockRow(
-          rawName: 'Aata',
-          baseQuantity: 50000,
-          unit: MeasureUnit.weight,
-          unitCostPaise: 3800,
-        ),
-      ],
-    );
   }
 }
