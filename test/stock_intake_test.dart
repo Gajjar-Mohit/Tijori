@@ -1,8 +1,11 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:tijori/core/hisaab/day_report.dart';
 import 'package:tijori/core/stock/product_matcher.dart';
 import 'package:tijori/core/stock/quantity_resolver.dart';
@@ -12,6 +15,8 @@ import 'package:tijori/core/units/units.dart';
 import 'package:tijori/data/database/app_database.dart';
 import 'package:tijori/data/repositories/day_report_repository.dart';
 import 'package:tijori/data/repositories/shop_repository.dart';
+import 'package:tijori/data/sarvam/sarvam_document_reader.dart';
+import 'package:tijori/features/stock/presentation/intake_row.dart';
 
 void main() {
   group('reading', () {
@@ -91,6 +96,126 @@ void main() {
       ]);
       expect(() => parseXlsx([1, 2, 3]), throwsA(isA<TableImportException>()));
     });
+
+    test('extract result handles raw_text, confidence and wrapped values', () {
+      final doc = ScannedDocument.fromExtractResult({
+        'supplier_name': {'value': 'Mahendra', 'confidence': 0.85},
+        'items': [
+          {
+            'name': {'value': 'ચોખા', 'confidence': 0.62},
+            'quantity': 5,
+            'unit': 'kg',
+            'amount': 350,
+            'raw_text': '350/- 5kg ચોખા',
+          },
+        ],
+      });
+      expect(doc.supplierName, 'Mahendra');
+      expect(doc.lines.single.name, 'ચોખા');
+      expect(doc.lines.single.confidence, 0.62);
+      expect(doc.lines.single.rawText, '350/- 5kg ચોખા');
+      expect(doc.lines.single.amountPaise, 35000);
+    });
+
+    test('splitCompoundName detects mixed-script conjunctions', () {
+      expect(splitCompoundName('पोहा और रवा'), ['पोहा', 'रवा']);
+      expect(splitCompoundName('देसी घी और Amul Butter'), [
+        'देसी घी',
+        'Amul Butter',
+      ]);
+      expect(splitCompoundName('ચોખા અને દાળ'), ['ચોખા', 'દાળ']);
+      expect(splitCompoundName('Tea & Sugar'), ['Tea', 'Sugar']);
+      expect(splitCompoundName('Tata Salt'), ['Tata Salt']);
+    });
+
+    test('common script aliases suggest matches without auto-confirming', () {
+      final m1 = matchProduct<String>(
+        query: 'तुवर दाल',
+        items: ['Toor dal', 'Moong dal'],
+        termsOf: (s) => [s],
+        secondaryTermsOf: (s) => commonScriptAliasesFor([s]),
+      );
+      expect(m1?.item, 'Toor dal');
+      expect(m1?.isExact, isFalse);
+
+      final m2 = matchProduct<String>(
+        query: 'સીંગતેલ',
+        items: ['Tel', 'Cheeni'],
+        termsOf: (s) => [s],
+        secondaryTermsOf: (s) => commonScriptAliasesFor([s]),
+      );
+      expect(m2?.item, 'Tel');
+      expect(m2?.isExact, isFalse);
+
+      final m3 = matchProduct<String>(
+        query: 'ચોખા',
+        items: ['Rice', 'Aata'],
+        termsOf: (s) => [s],
+        secondaryTermsOf: (s) => commonScriptAliasesFor([s]),
+      );
+      expect(m3?.item, 'Rice');
+      expect(m3?.isExact, isFalse);
+    });
+
+    test('reader sends mode, language and auto_orient fields', () async {
+      String? capturedBody;
+      final client = MockClient.streaming((req, bodyStream) async {
+        final bodyBytes = await bodyStream.toBytes();
+        if (req.url.path.endsWith('/extract')) {
+          capturedBody = utf8.decode(bodyBytes, allowMalformed: true);
+          return http.StreamedResponse(
+            Stream.value(utf8.encode(jsonEncode({'job_id': 'job-1'}))),
+            200,
+          );
+        }
+        if (req.url.path.endsWith('/status')) {
+          return http.StreamedResponse(
+            Stream.value(utf8.encode(jsonEncode({'status': 'completed'}))),
+            200,
+          );
+        }
+        return http.StreamedResponse(
+          Stream.value(
+            utf8.encode(
+              jsonEncode({
+                'result': {
+                  'supplier_name': 'Mahendra',
+                  'items': [
+                    {
+                      'name': 'ચોખા',
+                      'quantity': 5,
+                      'unit': 'kg',
+                      'amount': 350,
+                    },
+                  ],
+                },
+              }),
+            ),
+          ),
+          200,
+        );
+      });
+      final reader = SarvamDocumentReader(
+        apiKey: 'test-key',
+        client: client,
+        pollInterval: Duration.zero,
+      );
+      try {
+        final doc = await reader.read(
+          bytes: Uint8List.fromList([1, 2, 3]),
+          filename: 'parchi.jpg',
+          mode: ExtractMode.advanced,
+          language: 'gu-IN',
+        );
+        expect(doc.supplierName, 'Mahendra');
+        expect(doc.lines.single.name, 'ચોખા');
+        expect(capturedBody, contains('advanced'));
+        expect(capturedBody, contains('gu-IN'));
+        expect(capturedBody, contains('auto_orient'));
+      } finally {
+        reader.dispose();
+      }
+    });
   });
 
   group('saving and summary', () {
@@ -102,6 +227,37 @@ void main() {
       repo = ShopRepository(db);
     });
     tearDown(() => db.close());
+
+    test(
+      'compound row flags suspicious cost and splits without guessing',
+      () async {
+        final store = await repo.createStore(
+          name: 'Shop',
+          category: 'kirana',
+          seedStarterItems: false,
+        );
+        final catalog = await repo.getProducts(storeId: store.id);
+        final row = IntakeRow.from(
+          const ScannedLine(
+            name: 'पोहा और रवा',
+            quantity: 500,
+            unit: 'g',
+            amountPaise: 500000,
+          ),
+          catalog,
+        );
+        expect(row.looksCompound, isTrue);
+        expect(row.suspiciousCost, isTrue);
+        expect(row.problem, '2 items on one line — tap Split');
+
+        final parts = row.splitCompound(catalog);
+        expect(parts.map((p) => p.name), ['पोहा', 'रवा']);
+        expect(parts.every((p) => p.baseQuantity == null), isTrue);
+        expect(parts.every((p) => p.unitCostPaise == null), isTrue);
+        expect(parts.first.line.hint, contains('500 g'));
+        expect(parts.first.line.hint, contains('5,000'));
+      },
+    );
 
     test('unpriced stock adds quantity once and keeps the cost', () async {
       final store = await repo.createStore(
@@ -120,9 +276,7 @@ void main() {
         storeId: store.id,
         idempotencyKey: 'doc-abc-1',
         supplierName: 'Mahendra',
-        unpriced: [
-          UnpricedStockInput(productId: rice.id, baseQuantity: 5000),
-        ],
+        unpriced: [UnpricedStockInput(productId: rice.id, baseQuantity: 5000)],
       );
       await save();
       await save();
@@ -169,7 +323,10 @@ void main() {
     });
 
     test('long lists are counted, and long scripts split', () {
-      expect(chunkForSpeech('word ' * 1000).every((c) => c.length <= 2400), true);
+      expect(
+        chunkForSpeech('word ' * 1000).every((c) => c.length <= 2400),
+        true,
+      );
     });
   });
 }

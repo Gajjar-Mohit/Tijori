@@ -11,6 +11,9 @@ class ScannedLine {
     this.unit,
     this.ratePaise,
     this.amountPaise,
+    this.rawText,
+    this.confidence,
+    this.hint,
   });
 
   final String name;
@@ -18,6 +21,15 @@ class ScannedLine {
   final String? unit;
   final int? ratePaise;
   final int? amountPaise;
+
+  /// Original line text as seen on the paper, if provided by the reader.
+  final String? rawText;
+
+  /// Reader confidence from 0.0 to 1.0, when available.
+  final double? confidence;
+
+  /// Context note carried over when a compound line is split into two rows.
+  final String? hint;
 }
 
 class ScannedDocument {
@@ -36,35 +48,75 @@ class ScannedDocument {
   /// Builds a document from the `result` object of a Sarvam Extract job.
   factory ScannedDocument.fromExtractResult(Map<String, dynamic> result) {
     final lines = <ScannedLine>[];
-    final items = result['items'];
+    final items = _unwrapValue(result['items']);
     if (items is List) {
       for (final item in items) {
         if (item is! Map) continue;
-        final name = cleanText(item['name']);
+        final nameField = item['name'];
+        final name = cleanText(_unwrapValue(nameField));
         if (name == null) continue;
-        var quantity = parseNumber(item['quantity']);
-        var unit = cleanText(item['unit']);
+        final qtyRaw = _unwrapValue(item['quantity']);
+        var quantity = parseNumber(qtyRaw);
+        var unit = cleanText(_unwrapValue(item['unit']));
         // "5kg" typed into the quantity field still carries its unit.
-        unit ??= unitSuffix(item['quantity']);
+        unit ??= unitSuffix(qtyRaw);
         if (quantity != null && quantity <= 0) quantity = null;
+        final confidence =
+            _parseConfidence(item['confidence']) ??
+            _parseConfidence(nameField is Map ? nameField['confidence'] : null);
         lines.add(
           ScannedLine(
             name: name,
             quantity: quantity,
             unit: unit,
-            ratePaise: parsePaise(item['rate']),
-            amountPaise: parsePaise(item['amount']),
+            ratePaise: parsePaise(_unwrapValue(item['rate'])),
+            amountPaise: parsePaise(_unwrapValue(item['amount'])),
+            rawText: cleanText(_unwrapValue(item['raw_text'])),
+            confidence: confidence,
           ),
         );
       }
     }
     return ScannedDocument(
-      supplierName: cleanText(result['supplier_name']),
-      billRef: cleanText(result['bill_number']),
-      totalPaise: parsePaise(result['bill_total']),
+      supplierName: cleanText(_unwrapValue(result['supplier_name'])),
+      billRef: cleanText(_unwrapValue(result['bill_number'])),
+      totalPaise: parsePaise(_unwrapValue(result['bill_total'])),
       lines: lines,
     );
   }
+}
+
+Object? _unwrapValue(Object? field) {
+  if (field is Map && field.containsKey('value')) {
+    return field['value'];
+  }
+  return field;
+}
+
+double? _parseConfidence(Object? value) {
+  if (value is num && value.isFinite && value >= 0 && value <= 1) {
+    return value.toDouble();
+  }
+  return null;
+}
+
+/// Splits a line that names two items joined by a conjunction (e.g.
+/// "पोहा और रवा", "देसी घी और Amul Butter", "Poha and Rava").
+/// Returns the original single-element list when the name does not look
+/// compound.
+List<String> splitCompoundName(String name) {
+  final parts = name
+      .split(
+        RegExp(
+          r'\s+(?:and|aur|ane|और|एवं|तथा|અને|आणि|এবং|மற்றும்|మరియు|ಮತ್ತು|ഒപ്പം|ਤੇ|&|\+)\s+|\s*[&+]\s*',
+          caseSensitive: false,
+          unicode: true,
+        ),
+      )
+      .map((p) => p.trim())
+      .where((p) => p.isNotEmpty)
+      .toList();
+  return parts.length >= 2 ? parts : [name.trim()];
 }
 
 String? cleanText(Object? value) {

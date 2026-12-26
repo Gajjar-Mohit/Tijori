@@ -144,7 +144,7 @@ abstract final class SeedData {
       final aataId = await addProduct(
         key: 'demo-prod-aata',
         name: 'Aata',
-        aliases: 'atta,wheat,flour,aato,आटा,લોટ',
+        aliases: 'atta,wheat,flour,aato,आटा,લોટ,ઘઉંનો લોટ',
         unitKey: 'weight',
         sellingPaise: 4200,
         costPaise: 3800,
@@ -154,7 +154,7 @@ abstract final class SeedData {
       final toorDalId = await addProduct(
         key: 'demo-prod-toor-dal',
         name: 'Toor dal',
-        aliases: 'toor,tuar,dal,daal,tur,arhar,तुअर,दाल,તુવેર',
+        aliases: 'toor,tuar,tuvar,tuver,dal,daal,tur,arhar,तुअर,तुवर,तुवर दाल,तुअर दाल,दाल,તુવેર,તુવેર દાળ',
         unitKey: 'weight',
         sellingPaise: 14000,
         costPaise: 12800,
@@ -174,7 +174,7 @@ abstract final class SeedData {
       final cheeniId = await addProduct(
         key: 'demo-prod-cheeni',
         name: 'Cheeni',
-        aliases: 'sugar,shakkar,chini,चीनी,ખાંડ',
+        aliases: 'sugar,shakkar,shakar,chini,चीनी,शक्कर,ખાંડ',
         unitKey: 'weight',
         sellingPaise: 4500,
         costPaise: 4100,
@@ -184,7 +184,7 @@ abstract final class SeedData {
       final telId = await addProduct(
         key: 'demo-prod-tel',
         name: 'Tel',
-        aliases: 'oil,cooking oil,tail,तेल,તેલ',
+        aliases: 'oil,cooking oil,groundnut oil,singtel,sing tel,tail,तेल,सींगतेल,सींग तेल,તેલ,સીંગતેલ,સીંગ તેલ',
         unitKey: 'volume',
         sellingPaise: 15500,
         costPaise: 14800,
@@ -194,7 +194,7 @@ abstract final class SeedData {
       await addProduct(
         key: 'demo-prod-moong-dal',
         name: 'Moong dal',
-        aliases: 'moong,mung,मूंग,મગ',
+        aliases: 'moong,mung,moong dal,मूंग,मूंग दाल,મગ,મગની દાળ',
         unitKey: 'weight',
         sellingPaise: 11000,
         costPaise: null,

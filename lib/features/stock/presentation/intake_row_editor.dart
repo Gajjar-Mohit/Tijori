@@ -8,10 +8,16 @@ import 'intake_row.dart';
 
 /// Lets the shopkeeper correct one row. Changes apply only on "Confirm".
 class IntakeRowEditor extends StatefulWidget {
-  const IntakeRowEditor({super.key, required this.row, required this.catalog});
+  const IntakeRowEditor({
+    super.key,
+    required this.row,
+    required this.catalog,
+    this.onSplit,
+  });
 
   final IntakeRow row;
   final List<Product> catalog;
+  final VoidCallback? onSplit;
 
   @override
   State<IntakeRowEditor> createState() => _IntakeRowEditorState();
@@ -20,6 +26,7 @@ class IntakeRowEditor extends StatefulWidget {
 class _IntakeRowEditorState extends State<IntakeRowEditor> {
   late Product? _product = widget.row.product;
   late MeasureUnit _unit = widget.row.unit;
+  late final _name = TextEditingController(text: widget.row.name);
   late final _qty = TextEditingController(
     text: widget.row.baseQuantity == null
         ? ''
@@ -38,6 +45,7 @@ class _IntakeRowEditorState extends State<IntakeRowEditor> {
 
   @override
   void dispose() {
+    _name.dispose();
     _qty.dispose();
     _cost.dispose();
     _sell.dispose();
@@ -46,6 +54,7 @@ class _IntakeRowEditorState extends State<IntakeRowEditor> {
 
   void _choose(Product? product) {
     final preview = IntakeRow(line: widget.row.line, unit: _unit)
+      ..name = widget.row.name
       ..assign(product);
     setState(() {
       _product = product;
@@ -58,9 +67,14 @@ class _IntakeRowEditorState extends State<IntakeRowEditor> {
   }
 
   void _confirm() {
+    final editedName = _name.text.trim();
     final quantity = parseQuantityToBase(_qty.text, _unit);
     final cost = parseRupeesToPaise(_cost.text);
     final sell = parseRupeesToPaise(_sell.text);
+    if (_product == null && editedName.isEmpty) {
+      setState(() => _error = 'Enter a name for the new item');
+      return;
+    }
     if (quantity == null) {
       setState(() => _error = 'Enter a quantity, for example 5 kg or 500 g');
       return;
@@ -74,6 +88,7 @@ class _IntakeRowEditorState extends State<IntakeRowEditor> {
       return;
     }
     widget.row
+      ..name = _product == null ? editedName : widget.row.name
       ..product = _product
       ..unit = _unit
       ..baseQuantity = quantity
@@ -88,6 +103,7 @@ class _IntakeRowEditorState extends State<IntakeRowEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final hint = widget.row.line.hint ?? widget.row.line.rawText;
     return Padding(
       padding: EdgeInsets.only(
         left: TijoriSpacing.md,
@@ -99,7 +115,22 @@ class _IntakeRowEditorState extends State<IntakeRowEditor> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(widget.row.line.name, style: TijoriText.titleMd(context)),
+            Text(widget.row.name, style: TijoriText.titleMd(context)),
+            if (hint != null && hint != widget.row.name) ...[
+              const SizedBox(height: TijoriSpacing.xs),
+              Text(hint, style: TijoriText.labelSm(context)),
+            ],
+            if (widget.row.looksCompound && widget.onSplit != null) ...[
+              const SizedBox(height: TijoriSpacing.sm),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.pop(context);
+                  widget.onSplit!();
+                },
+                icon: const Icon(Icons.call_split_rounded),
+                label: const Text('Split into separate items'),
+              ),
+            ],
             const SizedBox(height: TijoriSpacing.sm),
             DropdownButtonFormField<String>(
               initialValue: _product?.id ?? '',
@@ -113,11 +144,18 @@ class _IntakeRowEditorState extends State<IntakeRowEditor> {
                 for (final p in widget.catalog)
                   DropdownMenuItem(value: p.id, child: Text(p.name)),
               ],
-              onChanged: (id) => _choose(
-                widget.catalog.where((p) => p.id == id).firstOrNull,
-              ),
+              onChanged: (id) =>
+                  _choose(widget.catalog.where((p) => p.id == id).firstOrNull),
             ),
             if (_product == null) ...[
+              const SizedBox(height: TijoriSpacing.sm),
+              TextField(
+                controller: _name,
+                decoration: const InputDecoration(
+                  labelText: 'Item name',
+                  helperText: 'Fix OCR text before saving as a new item',
+                ),
+              ),
               const SizedBox(height: TijoriSpacing.sm),
               SegmentedButton<MeasureUnit>(
                 segments: [

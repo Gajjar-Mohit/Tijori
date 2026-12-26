@@ -25,6 +25,13 @@ import 'intake_row_editor.dart';
 
 const _maxFileBytes = 10 * 1024 * 1024;
 
+const _scanLanguages = <(String code, String label)>[
+  ('indic', 'Mixed'),
+  ('gu-IN', 'ગુજરાતી'),
+  ('hi-IN', 'हिन्दी'),
+  ('en-IN', 'English'),
+];
+
 /// Adds incoming stock from a photo, handwritten list or file. Nothing is
 /// saved until the shopkeeper has reviewed every row.
 class NewStockScreen extends ConsumerStatefulWidget {
@@ -40,6 +47,11 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
   List<Product> _catalog = [];
   ScannedDocument? _document;
   String _importKey = '';
+  ExtractMode _mode = ExtractMode.basic;
+  String _language = 'indic';
+  ExtractMode? _lastMode;
+  String? _lastFilename;
+  Uint8List? _lastBytes;
   bool _busy = false;
   bool _alreadySaved = false;
   String? _error;
@@ -53,9 +65,9 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
   Future<void> _takePhoto(ImageSource source) async {
     final image = await ImagePicker().pickImage(
       source: source,
-      maxWidth: 2200,
-      maxHeight: 2200,
-      imageQuality: 85,
+      maxWidth: 2400,
+      maxHeight: 2400,
+      imageQuality: 92,
     );
     if (image == null) return;
     await _read(image.name, await image.readAsBytes());
@@ -86,8 +98,13 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
     await _read(file.name, await file.readAsBytes());
   }
 
-  Future<void> _read(String filename, Uint8List bytes) async {
+  Future<void> _read(
+    String filename,
+    Uint8List bytes, {
+    ExtractMode? modeOverride,
+  }) async {
     if (!mounted) return;
+    final mode = modeOverride ?? _mode;
     setState(() {
       _busy = true;
       _error = null;
@@ -95,7 +112,9 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
     try {
       final extension = filename.split('.').last.toLowerCase();
       final ScannedDocument? document;
+      final bool usedSarvam;
       if (extension == 'csv' || extension == 'xlsx') {
+        usedSarvam = false;
         final table = extension == 'csv' ? parseCsv(bytes) : parseXlsx(bytes);
         if (table.isEmpty) {
           throw const TableImportException('This file is empty.');
@@ -106,8 +125,14 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
           mapping = await pickColumns(context, table);
         }
         document = mapping == null ? null : documentFromTable(table, mapping);
-      } else if (const {'pdf', 'docx', 'jpg', 'jpeg', 'png'}
-          .contains(extension)) {
+      } else if (const {
+        'pdf',
+        'docx',
+        'jpg',
+        'jpeg',
+        'png',
+      }.contains(extension)) {
+        usedSarvam = true;
         final key = ref.read(sarvamApiKeyProvider);
         if (key == null || key.isEmpty) {
           throw const DocumentReadException(
@@ -116,7 +141,12 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
         }
         final reader = SarvamDocumentReader(apiKey: key);
         try {
-          document = await reader.read(bytes: bytes, filename: filename);
+          document = await reader.read(
+            bytes: bytes,
+            filename: filename,
+            mode: mode,
+            language: _language,
+          );
         } finally {
           reader.dispose();
         }
@@ -150,6 +180,15 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
         _supplier.text = document.supplierName ?? '';
         _importKey = 'doc-$hash-${const Uuid().v4()}';
         _alreadySaved = saved;
+        if (usedSarvam) {
+          _lastMode = mode;
+          _lastFilename = filename;
+          _lastBytes = bytes;
+        } else {
+          _lastMode = null;
+          _lastFilename = null;
+          _lastBytes = null;
+        }
       });
     } catch (e) {
       if (!mounted) return;
@@ -163,12 +202,26 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
     }
   }
 
-  Future<void> _edit(IntakeRow row) async {
+  void _splitRow(int index) {
+    final row = _rows[index];
+    final parts = row.splitCompound(_catalog);
+    if (parts.length < 2) return;
+    setState(() {
+      _rows.replaceRange(index, index + 1, parts);
+    });
+  }
+
+  Future<void> _edit(int index) async {
+    final row = _rows[index];
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => IntakeRowEditor(row: row, catalog: _catalog),
+      builder: (_) => IntakeRowEditor(
+        row: row,
+        catalog: _catalog,
+        onSplit: row.looksCompound ? () => _splitRow(index) : null,
+      ),
     );
     if (mounted) setState(() {});
   }
@@ -221,7 +274,7 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
         for (final row in rows) {
           var product = row.product;
           if (product == null) {
-            final name = row.line.name.trim();
+            final name = row.name.trim();
             final key = name.toLowerCase();
             product =
                 created[key] ??
@@ -240,7 +293,7 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
               );
             }
           } else {
-            await repo.addProductAlias(product.id, row.line.name);
+            await repo.addProductAlias(product.id, row.name);
           }
           if (row.isPriced) {
             priced.add(
@@ -311,21 +364,57 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
         icon: const Icon(Icons.upload_file_rounded),
         label: const Text('PDF, Excel, CSV or Word'),
       ),
+      const SizedBox(height: TijoriSpacing.md),
+      SegmentedButton<ExtractMode>(
+        segments: const [
+          ButtonSegment(
+            value: ExtractMode.basic,
+            label: Text('Printed (₹1/pg)'),
+          ),
+          ButtonSegment(
+            value: ExtractMode.advanced,
+            label: Text('Handwritten (₹2.50)'),
+          ),
+        ],
+        selected: {_mode},
+        onSelectionChanged: _busy
+            ? null
+            : (selected) => setState(() => _mode = selected.first),
+      ),
+      const SizedBox(height: TijoriSpacing.sm),
+      Wrap(
+        spacing: TijoriSpacing.xs,
+        runSpacing: TijoriSpacing.xs,
+        alignment: WrapAlignment.center,
+        children: [
+          for (final lang in _scanLanguages)
+            ChoiceChip(
+              label: Text(lang.$2),
+              selected: _language == lang.$1,
+              onSelected: _busy
+                  ? null
+                  : (selected) {
+                      if (selected) setState(() => _language = lang.$1);
+                    },
+            ),
+        ],
+      ),
       const SizedBox(height: TijoriSpacing.sm),
       Text(
-        'Photos and documents are sent to Sarvam to be read (charged per '
-        'page). Excel and CSV stay on this phone.',
+        'Photos and documents are sent to Sarvam (charged per page). '
+        'Use Handwritten for mixed-script parchis. Excel and CSV stay on '
+        'this phone.',
         style: TijoriText.labelSm(context),
         textAlign: TextAlign.center,
       ),
     ],
   );
 
-  Widget _rowTile(IntakeRow row) {
+  Widget _rowTile(int index) {
+    final row = _rows[index];
     final problem = row.problem;
     final details = [
-      if (row.baseQuantity != null)
-        formatQuantity(row.baseQuantity!, row.unit),
+      if (row.baseQuantity != null) formatQuantity(row.baseQuantity!, row.unit),
       if (row.unitCostPaise != null)
         '${formatInr(row.unitCostPaise!)}/${row.unit.rateLabel}'
             '${row.fromLastPrice ? ' (last price)' : ''}'
@@ -334,34 +423,52 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
     ].join(' · ');
     final notes = [
       if (row.skipped) 'Skipped' else ?problem,
+      if (!row.skipped && row.lowConfidence) 'Low confidence — check carefully',
       if (!row.skipped && row.assumedUnit) 'Unit assumed',
       if (!row.skipped && row.amountMismatch) 'Bill amount ≠ rate × quantity',
+      if (!row.skipped && row.suspiciousCost) 'High price — double check',
     ].join(' · ');
-    final name = row.product?.name ?? '${row.line.name} (new)';
+    final name = row.product?.name ?? '${row.name} (new)';
+    final hint =
+        row.line.hint ??
+        (row.line.rawText != null && row.line.rawText != row.name
+            ? 'Read: ${row.line.rawText}'
+            : null);
     return ListTile(
       leading: Icon(
         row.skipped
             ? Icons.block_rounded
             : problem == null
-            ? Icons.check_circle_rounded
+            ? (row.suspiciousCost
+                  ? Icons.warning_amber_rounded
+                  : Icons.check_circle_rounded)
             : Icons.error_outline_rounded,
         color: row.skipped
             ? TijoriColors.muted
             : problem == null
-            ? TijoriColors.success
+            ? (row.suspiciousCost
+                  ? TijoriColors.tertiary
+                  : TijoriColors.success)
             : TijoriColors.danger,
       ),
       title: Text(name, style: TijoriText.titleMd(context)),
       subtitle: Text(
         [
-          if (row.product != null && row.product!.name != row.line.name)
-            'Written: ${row.line.name}',
+          if (row.product != null && row.product!.name != row.name)
+            'Written: ${row.name}',
+          ?hint,
           details,
           if (notes.isNotEmpty) notes,
         ].join('\n'),
       ),
-      trailing: row.isPriced ? Text(formatInr(row.totalPaise)) : null,
-      onTap: _busy ? null : () => _edit(row),
+      trailing: row.looksCompound && !row.skipped
+          ? TextButton.icon(
+              onPressed: _busy ? null : () => _splitRow(index),
+              icon: const Icon(Icons.call_split_rounded, size: 18),
+              label: const Text('Split'),
+            )
+          : (row.isPriced ? Text(formatInr(row.totalPaise)) : null),
+      onTap: _busy ? null : () => _edit(index),
     );
   }
 
@@ -372,6 +479,11 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
     final waiting = active.where((r) => r.problem != null).length;
     final total = active.fold(0, (s, r) => s + r.totalPaise);
     final billTotal = _document?.totalPaise;
+    final diff = billTotal == null ? 0 : billTotal - total;
+    final canUpgradeToAdvanced =
+        _lastMode == ExtractMode.basic &&
+        _lastBytes != null &&
+        _lastFilename != null;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.newStock)),
@@ -392,6 +504,42 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
             _sources(),
             if (_rows.isNotEmpty) ...[
               const SizedBox(height: TijoriSpacing.md),
+              if (canUpgradeToAdvanced)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: TijoriSpacing.sm),
+                  child: Container(
+                    padding: const EdgeInsets.all(TijoriSpacing.sm),
+                    decoration: BoxDecoration(
+                      color: TijoriColors.warningSurface,
+                      borderRadius: TijoriRadius.mdAll,
+                      border: Border.all(color: TijoriColors.warningBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Handwritten or mixed Gujarati/Hindi/English items '
+                          'look wrong?',
+                          style: TijoriText.labelMd(context),
+                        ),
+                        const SizedBox(height: TijoriSpacing.xs),
+                        OutlinedButton.icon(
+                          onPressed: _busy
+                              ? null
+                              : () => _read(
+                                  _lastFilename!,
+                                  _lastBytes!,
+                                  modeOverride: ExtractMode.advanced,
+                                ),
+                          icon: const Icon(Icons.auto_fix_high_rounded),
+                          label: const Text(
+                            'Re-read in Handwritten mode (₹2.50/pg)',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               TextField(
                 controller: _supplier,
                 decoration: const InputDecoration(labelText: 'Supplier'),
@@ -402,11 +550,14 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
                 '${formatInr(total)}',
                 style: TijoriText.labelMd(context),
               ),
-              if (billTotal != null && (billTotal - total).abs() > 100)
+              if (billTotal != null && diff.abs() > 100)
                 Text(
-                  'Bill total is ${formatInr(billTotal)}. Check for tax, '
-                  'discounts or a missed line.',
-                  style: TijoriText.labelMd(context),
+                  'Bill total is ${formatInr(billTotal)} '
+                  '(${formatInr(diff.abs())} ${diff > 0 ? 'higher' : 'lower'} '
+                  'than listed items). Check for tax, discounts or a missed '
+                  'line.',
+                  style: TijoriText.labelMd(context)
+                      .copyWith(color: TijoriColors.danger),
                 ),
               if (_alreadySaved)
                 Text(
@@ -416,7 +567,11 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
                 ),
               Card(
                 clipBehavior: Clip.antiAlias,
-                child: Column(children: _rows.map(_rowTile).toList()),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < _rows.length; i++) _rowTile(i),
+                  ],
+                ),
               ),
               const SizedBox(height: TijoriSpacing.sm),
               ElevatedButton.icon(

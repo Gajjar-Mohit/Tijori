@@ -1,3 +1,4 @@
+import '../../../core/money/money.dart';
 import '../../../core/stock/product_matcher.dart';
 import '../../../core/stock/quantity_resolver.dart';
 import '../../../core/stock/scanned_document.dart';
@@ -6,7 +7,7 @@ import '../../../data/database/app_database.dart';
 
 /// One editable row on the review screen.
 class IntakeRow {
-  IntakeRow({required this.line, required this.unit});
+  IntakeRow({required this.line, required this.unit}) : name = line.name;
 
   /// Builds a row from a read line, matching it against the [catalog].
   factory IntakeRow.from(ScannedLine line, List<Product> catalog) {
@@ -14,19 +15,25 @@ class IntakeRow {
       query: line.name,
       items: catalog,
       termsOf: (p) => [p.name, ...p.aliases.split(',')],
+      secondaryTermsOf: (p) =>
+          commonScriptAliasesFor([p.name, ...p.aliases.split(',')]),
     );
     final row = IntakeRow(
       line: line,
       unit: guessMeasureUnit(line.unit, line.name),
     );
     row.assign(match?.item);
-    row.confirmed = match?.isExact ?? false;
+    row.confirmed =
+        (match?.isExact ?? false) && !row.looksCompound && !row.lowConfidence;
     return row;
   }
 
   final ScannedLine line;
 
-  /// Existing product, or null to create one named after the line.
+  /// Editable display/new-product name (initialized from [line.name]).
+  String name;
+
+  /// Existing product, or null to create one named after [name].
   Product? product;
   MeasureUnit unit;
   int? baseQuantity;
@@ -41,13 +48,27 @@ class IntakeRow {
   bool fromLastPrice = false;
   bool assumedUnit = false;
 
+  /// Whether this row still names two or more items joined by "and"/"और"/"અને".
+  bool get looksCompound =>
+      product == null && splitCompoundName(name).length >= 2;
+
+  /// Whether the document reader flagged low confidence on this item.
+  bool get lowConfidence => line.confidence != null && line.confidence! < 0.7;
+
+  /// Non-blocking sanity check for unusually high per-kg/L cost (e.g. ₹10,000/kg
+  /// when a compound line or wrong unit was read).
+  bool get suspiciousCost =>
+      unitCostPaise != null &&
+      unit != MeasureUnit.count &&
+      unitCostPaise! > 200000;
+
   void assign(Product? value) {
     product = value;
     if (value != null) unit = MeasureUnit.fromKey(value.unitKey);
     final resolved = resolveQuantity(
       quantity: line.quantity,
       unit: line.unit,
-      name: line.name,
+      name: name,
       target: unit,
     );
     baseQuantity = resolved?.baseQuantity;
@@ -73,9 +94,35 @@ class IntakeRow {
     }
   }
 
+  /// Splits a compound line (e.g. "पोहा और रवा") into separate unconfirmed rows
+  /// without guessing how any shared quantity or amount should be divided.
+  List<IntakeRow> splitCompound(List<Product> catalog) {
+    final parts = splitCompoundName(name);
+    if (parts.length < 2) return [this];
+    final hintParts = <String>[
+      name,
+      if (baseQuantity != null) formatQuantity(baseQuantity!, unit),
+      if (line.amountPaise != null) formatInr(line.amountPaise!),
+    ];
+    final hint = 'Original line: ${hintParts.join(' · ')}';
+    return [
+      for (final part in parts)
+        IntakeRow.from(
+          ScannedLine(
+            name: part,
+            unit: line.unit,
+            rawText: line.rawText ?? name,
+            hint: hint,
+          ),
+          catalog,
+        ),
+    ];
+  }
+
   /// Why this row cannot be saved yet, or null when it is ready.
   String? get problem {
     if (skipped) return null;
+    if (looksCompound) return '2 items on one line — tap Split';
     if (baseQuantity == null) return 'Enter the quantity';
     if (product == null && sellingPricePaise == null) {
       return 'New item: set a selling price';
