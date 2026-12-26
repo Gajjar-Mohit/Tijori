@@ -18,6 +18,7 @@ import '../../../shared/widgets/doubtful_row.dart';
 import '../../../shared/widgets/voice_dial.dart';
 import '../../billing/application/bill_draft_controller.dart';
 import '../../billing/domain/bill_draft.dart';
+import '../../hisaab/presentation/spoken_summary_sheet.dart';
 import '../application/voice_session_controller.dart';
 import 'voice_debug_panel.dart';
 
@@ -69,7 +70,13 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
     _stt = stt;
     final isSttDemo = stt.isDemo;
 
-    ref.listen<VoiceSessionState>(voiceSessionControllerProvider, (_, next) {
+    ref.listen<VoiceSessionState>(voiceSessionControllerProvider, (prev, next) {
+      if (next.summaryRequestedSeq != (prev?.summaryRequestedSeq ?? 0)) {
+        if (mounted) {
+          unawaited(showSpokenSummary(context, ref));
+        }
+        return;
+      }
       final target = next.pendingNavigateTo;
       if (target != null) {
         ref

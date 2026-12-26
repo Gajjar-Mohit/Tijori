@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_providers.dart';
@@ -233,47 +232,22 @@ class _SummarySheetState extends State<_SummarySheet> {
               ),
             ),
             const SizedBox(height: TijoriSpacing.lg),
-            Row(
-              children: [
-                if (widget.speaker != null) ...[
-                  Expanded(
-                    child: SizedBox(
-                      height: TijoriSpacing.minTouch,
-                      child: _playing
-                          ? OutlinedButton.icon(
-                              onPressed: _stop,
-                              icon: const Icon(Icons.stop_rounded),
-                              label: Text(l10n.stop),
-                            )
-                          : ElevatedButton.icon(
-                              onPressed: _loading ? null : _start,
-                              icon: const Icon(Icons.play_arrow_rounded),
-                              label: Text(l10n.listen),
-                            ),
-                    ),
-                  ),
-                  const SizedBox(width: TijoriSpacing.sm),
-                ] else
-                  const Spacer(),
-                SizedBox(
-                  width: TijoriSpacing.minTouch,
-                  height: TijoriSpacing.minTouch,
-                  child: IconButton.filled(
-                    tooltip: l10n.speakToCreateBill,
-                    style: IconButton.styleFrom(
-                      backgroundColor: TijoriColors.primary,
-                      foregroundColor: TijoriColors.surface,
-                    ),
-                    onPressed: () {
-                      _stop();
-                      Navigator.pop(context);
-                      context.push('/listening');
-                    },
-                    icon: const Icon(Icons.mic_rounded),
-                  ),
-                ),
-              ],
-            ),
+            if (widget.speaker != null)
+              SizedBox(
+                width: double.infinity,
+                height: TijoriSpacing.minTouch,
+                child: _playing
+                    ? OutlinedButton.icon(
+                        onPressed: _stop,
+                        icon: const Icon(Icons.stop_rounded),
+                        label: Text(l10n.stop),
+                      )
+                    : ElevatedButton.icon(
+                        onPressed: _loading ? null : _start,
+                        icon: const Icon(Icons.play_arrow_rounded),
+                        label: Text(l10n.listen),
+                      ),
+              ),
           ],
         ),
       ),

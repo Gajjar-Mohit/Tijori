@@ -15,7 +15,10 @@ Future<DayReport> loadDayReport(
   final local = (day ?? DateTime.now()).toLocal();
   final start = DateTime(local.year, local.month, local.day);
   final end = DateTime(local.year, local.month, local.day + 1);
-  bool today(DateTime t) => !t.isBefore(start) && t.isBefore(end);
+  bool today(DateTime t) {
+    final lt = t.toLocal();
+    return !lt.isBefore(start) && lt.isBefore(end);
+  }
 
   final hisaab = await repo.getDailyHisaab(storeId: storeId, day: day);
   final products = await (db.select(
@@ -34,9 +37,18 @@ Future<DayReport> loadDayReport(
               .get())
           .where((b) => today(b.createdAt))
           .toList();
+  final todayBillIds = bills.map((b) => b.id).toSet();
+  // Exclude reversals whose original bill was created on a previous day so
+  // yesterday's activity never leaks into today's summary.
+  final todayBillsOnly = bills
+      .where(
+        (b) =>
+            b.status != 'reversal' || todayBillIds.contains(b.reversesBillId),
+      )
+      .toList();
 
   final sold = <String, ItemTotal>{};
-  for (final bill in bills) {
+  for (final bill in todayBillsOnly) {
     final items = await (db.select(
       db.billItems,
     )..where((t) => t.billId.equals(bill.id))).get();
@@ -68,9 +80,11 @@ Future<DayReport> loadDayReport(
   }
 
   final purchases = <String, int>{};
-  final entries = await (db.select(
-    db.stockEntries,
-  )..where((t) => t.storeId.equals(storeId))).get();
+  final entries =
+      await (db.select(db.stockEntries)
+            ..where((t) => t.storeId.equals(storeId))
+            ..where((t) => t.deletedAt.isNull()))
+          .get();
   for (final e in entries.where((e) => today(e.createdAt))) {
     purchases[e.supplierName] =
         (purchases[e.supplierName] ?? 0) + e.totalCostPaise;
@@ -95,7 +109,7 @@ Future<DayReport> loadDayReport(
               .get())
           .where((e) => today(e.createdAt));
 
-  final reversals = bills.where((b) => b.status == 'reversal');
+  final reversals = todayBillsOnly.where((b) => b.status == 'reversal');
   final edited = reversals
       .where((b) => (b.notes ?? '').startsWith('Edited '))
       .length;

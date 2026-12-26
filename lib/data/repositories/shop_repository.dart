@@ -2357,6 +2357,7 @@ class ShopRepository {
               ..where((t) => t.createdAt.isBiggerOrEqualValue(start))
               ..where((t) => t.createdAt.isSmallerThanValue(end)))
             .get();
+    final todayBillIds = bills.map((b) => b.id).toSet();
     final expenses =
         await (_db.select(_db.expenses)
               ..where((t) => t.storeId.equals(sid))
@@ -2382,6 +2383,12 @@ class ShopRepository {
     var billCount = 0;
 
     for (final bill in bills) {
+      // Never let a reversal of yesterday's bill pull yesterday's amount into
+      // today's sales summary.
+      if (bill.status == 'reversal' &&
+          !todayBillIds.contains(bill.reversesBillId)) {
+        continue;
+      }
       if (bill.status == 'completed' && !reversedIds.contains(bill.id)) {
         billCount += 1;
       }

@@ -31,6 +31,7 @@ class VoiceSessionState {
     this.transcript = '',
     this.message = '',
     this.pendingNavigateTo,
+    this.summaryRequestedSeq = 0,
     this.lastCommand,
   });
 
@@ -38,6 +39,11 @@ class VoiceSessionState {
   final String transcript;
   final String message;
   final String? pendingNavigateTo;
+
+  /// Incremented when the user asks for today's summary while speaking on the
+  /// bill-creation screen, so the summary opens right there without navigating
+  /// away.
+  final int summaryRequestedSeq;
   final VoiceCommand? lastCommand;
 
   VoiceSessionState copyWith({
@@ -46,6 +52,7 @@ class VoiceSessionState {
     String? message,
     String? pendingNavigateTo,
     bool clearNavigation = false,
+    int? summaryRequestedSeq,
     VoiceCommand? lastCommand,
   }) {
     return VoiceSessionState(
@@ -55,6 +62,7 @@ class VoiceSessionState {
       pendingNavigateTo: clearNavigation
           ? null
           : (pendingNavigateTo ?? this.pendingNavigateTo),
+      summaryRequestedSeq: summaryRequestedSeq ?? this.summaryRequestedSeq,
       lastCommand: lastCommand ?? this.lastCommand,
     );
   }
@@ -312,12 +320,13 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
           lastCommand: command,
         );
       case GetReportCommand():
-        // Open Today's Summary sheet with localized text and play cached Bulbul
-        // audio once (avoids double-synthesizing or paying while navigating).
+        // Stop mic so speaker playback is never captured back as speech, then
+        // let ListeningScreen open Today's Summary sheet right in place.
+        await ref.read(speechToTextProvider).stop();
         state = state.copyWith(
           mode: VoiceSessionMode.actionResult,
-          message: 'Opening today\'s summary...',
-          pendingNavigateTo: '/hisaab?speak=1',
+          message: '',
+          summaryRequestedSeq: state.summaryRequestedSeq + 1,
           lastCommand: command,
         );
       case GetStockCommand(:final query):

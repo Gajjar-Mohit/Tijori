@@ -56,20 +56,23 @@ class SarvamSummarySpeaker {
     return 'summary_${scopeHash}_';
   }
 
-  String _versionHash({
-    required String cacheScope,
-    required String dataVersion,
+  /// Hash identifying the current day + shop data snapshot. Multiple languages
+  /// share the same [dataHash] so switching languages with no shop updates
+  /// keeps every already-generated language cached on disk (zero extra cost).
+  String _dataHash(String dataVersion) => sha256
+      .convert(utf8.encode('$_model|$dataVersion'))
+      .toString()
+      .substring(0, 16);
+
+  /// Hash identifying the specific language + speaker + script text.
+  String _langHash({
     required String languageCode,
     required String speaker,
     required String text,
   }) => sha256
-      .convert(
-        utf8.encode(
-          '$_model|$speaker|$languageCode|$cacheScope|$dataVersion|$text',
-        ),
-      )
+      .convert(utf8.encode('$speaker|$languageCode|$text'))
       .toString()
-      .substring(0, 20);
+      .substring(0, 12);
 
   /// Returns true when the exact audio for this summary is already cached
   /// on disk (so replaying costs zero Sarvam credits).
@@ -82,9 +85,8 @@ class SarvamSummarySpeaker {
     final dir = await _cacheDirectoryProvider();
     final speaker = speakerFor(languageCode);
     final prefix = _storePrefix(cacheScope);
-    final version = _versionHash(
-      cacheScope: cacheScope,
-      dataVersion: dataVersion,
+    final dHash = _dataHash(dataVersion);
+    final lHash = _langHash(
       languageCode: languageCode,
       speaker: speaker,
       text: text,
@@ -92,14 +94,16 @@ class SarvamSummarySpeaker {
     final chunks = chunkForSpeech(text);
     if (chunks.isEmpty) return false;
     for (var i = 0; i < chunks.length; i++) {
-      final f = File('${dir.path}/$prefix${version}_$i.mp3');
+      final f = File('${dir.path}/$prefix${dHash}_${lHash}_$i.mp3');
       if (!await f.exists() || await f.length() == 0) return false;
     }
     return true;
   }
 
-  /// Resolves cached MP3 files or synthesizes fresh audio when data changed,
-  /// removing stale summary files for the same store.
+  /// Resolves cached MP3 files or synthesizes fresh audio when data changed.
+  /// Keeps ALL languages cached for the current day + [dataVersion] so
+  /// switching languages with no shop updates costs zero extra tokens, and
+  /// deletes only stale files from older days or older data versions.
   Future<({List<File> files, bool fromCache})> prepareAudio(
     String text, {
     required String languageCode,
@@ -109,19 +113,19 @@ class SarvamSummarySpeaker {
     final dir = await _cacheDirectoryProvider();
     final speaker = speakerFor(languageCode);
     final prefix = _storePrefix(cacheScope);
-    final version = _versionHash(
-      cacheScope: cacheScope,
-      dataVersion: dataVersion,
+    final dHash = _dataHash(dataVersion);
+    final lHash = _langHash(
       languageCode: languageCode,
       speaker: speaker,
       text: text,
     );
+    final keepPrefix = '$prefix${dHash}_';
     final chunks = chunkForSpeech(text);
     final files = <File>[];
     var fromCache = true;
 
     for (var i = 0; i < chunks.length; i++) {
-      final file = File('${dir.path}/$prefix${version}_$i.mp3');
+      final file = File('${dir.path}/$prefix${dHash}_${lHash}_$i.mp3');
       if (await file.exists() && await file.length() > 0) {
         files.add(file);
         continue;
@@ -155,12 +159,13 @@ class SarvamSummarySpeaker {
       files.add(file);
     }
 
-    // Remove older cached summaries for this store so storage stays lean.
+    // Remove only stale files from older days or older data versions; keep
+    // other languages generated for the exact same day + data snapshot!
     if (!fromCache) {
       await for (final entity in dir.list()) {
         if (entity is! File) continue;
         final name = entity.uri.pathSegments.last;
-        if (name.startsWith(prefix) && !name.startsWith('$prefix${version}_')) {
+        if (name.startsWith(prefix) && !name.startsWith(keepPrefix)) {
           try {
             await entity.delete();
           } catch (_) {

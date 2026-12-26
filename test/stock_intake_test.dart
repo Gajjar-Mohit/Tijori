@@ -507,6 +507,86 @@ void main() {
       },
     );
 
+    test(
+      'summary audio caches persistently and refreshes on data change',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp(
+          'tijori_tts_test',
+        );
+        addTearDown(() => tempDir.delete(recursive: true));
+        var calls = 0;
+        final client = MockClient((req) async {
+          calls++;
+          return http.Response(
+            jsonEncode({
+              'audios': [
+                base64Encode([1, 2, 3, calls]),
+              ],
+            }),
+            200,
+          );
+        });
+        final speaker = SarvamSummarySpeaker(
+          apiKey: 'test-key',
+          client: client,
+          cacheDirectoryProvider: () async => tempDir,
+        );
+        try {
+          final r1 = await speaker.prepareAudio(
+            'Namaste!',
+            languageCode: 'en-IN',
+            cacheScope: 'store-1',
+            dataVersion: '2026-12-26|v1',
+          );
+          expect(r1.fromCache, isFalse);
+          expect(calls, 1);
+
+          // Same store + date + dataVersion -> instant cache hit, 0 API calls.
+          final r2 = await speaker.prepareAudio(
+            'Namaste!',
+            languageCode: 'en-IN',
+            cacheScope: 'store-1',
+            dataVersion: '2026-12-26|v1',
+          );
+          expect(r2.fromCache, isTrue);
+          expect(calls, 1);
+
+          // Switching language with NO data change keeps BOTH languages cached.
+          final hi = await speaker.prepareAudio(
+            'नमस्ते जी!',
+            languageCode: 'hi-IN',
+            cacheScope: 'store-1',
+            dataVersion: '2026-12-26|v1',
+          );
+          expect(hi.fromCache, isFalse);
+          expect(calls, 2);
+
+          final enAgain = await speaker.prepareAudio(
+            'Namaste!',
+            languageCode: 'en-IN',
+            cacheScope: 'store-1',
+            dataVersion: '2026-12-26|v1',
+          );
+          expect(enAgain.fromCache, isTrue);
+          expect(calls, 2);
+
+          // Data changed -> regenerates once and cleans up ALL stale language files.
+          final r3 = await speaker.prepareAudio(
+            'Namaste! Updated.',
+            languageCode: 'en-IN',
+            cacheScope: 'store-1',
+            dataVersion: '2026-12-26|v2',
+          );
+          expect(r3.fromCache, isFalse);
+          expect(calls, 3);
+          final files = tempDir.listSync().whereType<File>().toList();
+          expect(files.length, 1);
+        } finally {
+          speaker.dispose();
+        }
+      },
+    );
+
     test('long lists are counted, and long scripts split', () {
       expect(
         chunkForSpeech('word ' * 1000).every((c) => c.length <= 2400),
