@@ -22,6 +22,7 @@ class IntakeRow {
       line: line,
       unit: guessMeasureUnit(line.unit, line.name),
     );
+    row.sellingPricePaise = line.sellingPricePaise;
     row.assign(match?.item);
     row.confirmed =
         (match?.isExact ?? false) && !row.looksCompound && !row.lowConfidence;
@@ -124,12 +125,13 @@ class IntakeRow {
     if (skipped) return null;
     if (looksCompound) return '2 items on one line — tap Split';
     if (baseQuantity == null) return 'Enter the quantity';
-    if (product == null && sellingPricePaise == null) {
-      return 'New item: set a selling price';
-    }
     if (!confirmed) return 'Check this item';
     return null;
   }
+
+  /// True when a brand-new product has no selling price yet (allowed: user
+  /// can fill it later while creating a bill).
+  bool get sellingPricePending => product == null && sellingPricePaise == null;
 
   /// Priced rows need a line total above zero.
   bool get isPriced =>

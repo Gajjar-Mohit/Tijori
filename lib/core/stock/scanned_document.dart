@@ -11,6 +11,7 @@ class ScannedLine {
     this.unit,
     this.ratePaise,
     this.amountPaise,
+    this.sellingPricePaise,
     this.rawText,
     this.confidence,
     this.hint,
@@ -21,6 +22,9 @@ class ScannedLine {
   final String? unit;
   final int? ratePaise;
   final int? amountPaise;
+
+  /// Optional selling price / MRP imported from a spreadsheet column.
+  final int? sellingPricePaise;
 
   /// Original line text as seen on the paper, if provided by the reader.
   final String? rawText;

@@ -283,7 +283,7 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
               storeId: storeId,
               name: name,
               unit: row.unit,
-              sellingPricePaise: row.sellingPricePaise!,
+              sellingPricePaise: row.sellingPricePaise ?? 0,
               isDemo: isDemo,
             );
             created[key] = product;
@@ -423,6 +423,8 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
     ].join(' · ');
     final notes = [
       if (row.skipped) 'Skipped' else ?problem,
+      if (!row.skipped && row.sellingPricePending)
+        'Selling price can be set later',
       if (!row.skipped && row.lowConfidence) 'Low confidence — check carefully',
       if (!row.skipped && row.assumedUnit) 'Unit assumed',
       if (!row.skipped && row.amountMismatch) 'Bill amount ≠ rate × quantity',

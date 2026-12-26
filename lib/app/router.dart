@@ -85,7 +85,9 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/hisaab',
-                builder: (context, state) => const HisaabScreen(),
+                builder: (context, state) => HisaabScreen(
+                  autoSpeak: state.uri.queryParameters['speak'] == '1',
+                ),
               ),
             ],
           ),

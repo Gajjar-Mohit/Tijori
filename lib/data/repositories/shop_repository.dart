@@ -661,9 +661,9 @@ class ShopRepository {
     if (name.trim().isEmpty) {
       throw const ValidationError('Product name is required', field: 'name');
     }
-    if (sellingPricePaise <= 0) {
+    if (sellingPricePaise < 0) {
       throw const ValidationError(
-        'Selling price must be greater than zero',
+        'Selling price cannot be negative',
         field: 'price',
       );
     }
@@ -1107,6 +1107,32 @@ class ShopRepository {
           );
         }
       }
+    });
+  }
+
+  /// Saves a selling price on a product that was previously left "price pending"
+  /// (`sellingPricePaise == 0`), keeping existing non-zero prices untouched.
+  Future<void> setProductSellingPriceIfUnset(
+    String productId,
+    int sellingPricePaise,
+  ) async {
+    if (sellingPricePaise <= 0) return;
+    await _db.transaction(() async {
+      final p = await (_db.select(
+        _db.products,
+      )..where((t) => t.id.equals(productId))).getSingleOrNull();
+      if (p == null || p.sellingPricePaise > 0) return;
+      await upsertProduct(
+        id: p.id,
+        name: p.name,
+        unit: MeasureUnit.fromKey(p.unitKey),
+        sellingPricePaise: sellingPricePaise,
+        costPricePaise: p.costPricePaise,
+        stockBaseQty: p.stockBaseQty,
+        lowStockThresholdBaseQty: p.lowStockThresholdBaseQty,
+        aliases: p.aliases,
+        isDemo: p.isDemo,
+      );
     });
   }
 

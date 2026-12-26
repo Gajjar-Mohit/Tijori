@@ -484,6 +484,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
     final doubt = line.doubt;
     if (doubt != null) {
       final buttons = <DoubtChoiceButton>[];
+      Widget? customInput;
       String question = doubt.question;
       if (doubt.kind == DoubtKind.quantityOrUnit) {
         if (doubt.choices.length >= 2) {
@@ -504,16 +505,13 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
         }
       } else if (doubt.kind == DoubtKind.missingPrice) {
         question = l10n.whatIsPrice;
-        for (final p in doubt.priceChoicesPaise) {
-          buttons.add(
-            DoubtChoiceButton(
-              label: formatInr(p),
-              onPressed: () => ref
-                  .read(billDraftControllerProvider.notifier)
-                  .updateLinePrice(line.lineId, p),
-            ),
-          );
-        }
+        customInput = InlinePriceInput(
+          unitLabel: line.unit.rateLabel,
+          buttonLabel: l10n.save,
+          onSubmitted: (paise) => ref
+              .read(billDraftControllerProvider.notifier)
+              .updateLinePrice(line.lineId, paise),
+        );
       } else {
         for (final choice in doubt.itemChoices) {
           buttons.add(
@@ -534,6 +532,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
             ? formatInr(line.lineTotalPaise)
             : '₹—',
         choices: buttons,
+        customInput: customInput,
       );
     }
 

@@ -151,7 +151,6 @@ class CommandValidator {
                 : const DraftDoubt(
                     kind: DoubtKind.missingPrice,
                     question: 'What is the price?',
-                    priceChoicesPaise: [8000, 9000, 10000],
                   ),
           ),
         );
@@ -217,7 +216,6 @@ class CommandValidator {
                 ? const DraftDoubt(
                     kind: DoubtKind.missingPrice,
                     question: 'What is the price?',
-                    priceChoicesPaise: [8000, 9000, 10000],
                   )
                 : null,
           ),

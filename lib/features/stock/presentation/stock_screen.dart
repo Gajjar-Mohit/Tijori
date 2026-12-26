@@ -36,7 +36,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
   ) async {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final priceCtrl = TextEditingController(
-      text: existing == null
+      text: existing == null || existing.sellingPricePaise <= 0
           ? ''
           : (existing.sellingPricePaise / 100).toStringAsFixed(
               existing.sellingPricePaise % 100 == 0 ? 0 : 2,
@@ -110,6 +110,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
                   ),
                   decoration: InputDecoration(
                     labelText: l10n.sellingPricePerUnit(unit.rateLabel),
+                    helperText: 'Optional — leave empty to set while billing',
                   ),
                 ),
                 const SizedBox(height: TijoriSpacing.sm),
@@ -177,14 +178,17 @@ class _StockScreenState extends ConsumerState<StockScreen> {
             ),
             ElevatedButton(
               onPressed: () async {
-                final pricePaise = parseRupeesToPaise(priceCtrl.text);
+                final priceText = priceCtrl.text.trim();
+                final pricePaise = priceText.isEmpty
+                    ? 0
+                    : parseRupeesToPaise(priceText);
                 final costPaise = costCtrl.text.trim().isEmpty
                     ? null
                     : parseRupeesToPaise(costCtrl.text);
                 final stockQty = parseQuantityToBase(stockCtrl.text, unit) ?? 0;
                 if (nameCtrl.text.trim().isEmpty ||
                     pricePaise == null ||
-                    pricePaise <= 0) {
+                    pricePaise < 0) {
                   return;
                 }
                 await ref
@@ -367,10 +371,13 @@ class _StockScreenState extends ConsumerState<StockScreen> {
                           l10n,
                           normalStock[i].name,
                         ),
-                        subtitle: formatRate(
-                          normalStock[i].sellingPricePaise,
-                          MeasureUnit.fromKey(normalStock[i].unitKey).rateLabel,
-                        ),
+                        subtitle: normalStock[i].sellingPricePaise > 0
+                            ? formatRate(
+                                normalStock[i].sellingPricePaise,
+                                MeasureUnit.fromKey(normalStock[i].unitKey)
+                                    .rateLabel,
+                              )
+                            : 'Price pending',
                         amountText: formatQuantity(
                           normalStock[i].stockBaseQty,
                           MeasureUnit.fromKey(normalStock[i].unitKey),

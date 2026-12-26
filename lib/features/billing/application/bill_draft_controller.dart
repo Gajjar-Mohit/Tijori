@@ -39,6 +39,7 @@ class BillDraftController extends Notifier<BillDraft> {
       final existing = lines[idx];
       lines[idx] = existing.copyWith(baseQuantity: existing.baseQuantity + qty);
     } else {
+      final needsPrice = product.sellingPricePaise <= 0;
       lines.add(
         DraftBillLine(
           lineId: _uuid.v4(),
@@ -48,6 +49,12 @@ class BillDraftController extends Notifier<BillDraft> {
           baseQuantity: qty,
           unitPricePaise: product.sellingPricePaise,
           costPricePaise: product.costPricePaise,
+          doubt: needsPrice
+              ? const DraftDoubt(
+                  kind: DoubtKind.missingPrice,
+                  question: 'What is the price?',
+                )
+              : null,
         ),
       );
     }
@@ -201,6 +208,15 @@ class BillDraftController extends Notifier<BillDraft> {
         notes: state.lastTranscript.isEmpty ? null : state.lastTranscript,
         isDemo: isDemo,
       );
+      // Persist any selling price filled in while billing a "price pending" item.
+      for (final line in state.lines) {
+        if (line.productId != null && line.unitPricePaise > 0) {
+          await repo.setProductSellingPriceIfUnset(
+            line.productId!,
+            line.unitPricePaise,
+          );
+        }
+      }
       return result;
     } finally {
       _saving = false;

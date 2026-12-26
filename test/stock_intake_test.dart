@@ -319,8 +319,70 @@ void main() {
       expect(report.cancelledBills, 1);
       expect(report.totalSalesPaise, 0);
       expect(report.itemsSold, isEmpty);
-      expect(buildSummaryScript(report, 'en'), contains('1 bills were'));
+      expect(buildSummaryScript(report, 'en'), contains('1 bill was'));
+      expect(buildSummaryScript(report, 'hi'), contains('1 बिल रद्द हुआ'));
+      expect(buildSummaryScript(report, 'gu'), contains('1 બિલ રદ થયું'));
     });
+
+    test(
+      'guessMapping skips title banners and infers columns from content',
+      () {
+        final bannerCsv = [
+          ['KIRANA STORE OPENING STOCK', ''],
+          ['Item Name', 'Qty', 'Unit', 'Cost Price', 'Selling Price'],
+          ['Rice', '50', 'kg', '45', '60'],
+          ['Sugar', '20', 'kg', '40', '48'],
+        ];
+        final m = guessMapping(bannerCsv)!;
+        expect(m.headerRow, 1);
+        expect(m.name, 0);
+        expect(m.quantity, 1);
+        expect(m.unit, 2);
+        expect(m.rate, 3);
+        expect(m.sellingPrice, 4);
+        final doc = documentFromTable(bannerCsv, m);
+        expect(doc.lines.first.sellingPricePaise, 6000);
+        expect(doc.lines.first.ratePaise, 4500);
+
+        // No familiar header words at all — infer via cell types & qty × rate = amt
+        final unlabeled = [
+          ['S.No', 'Col A', 'Col B', 'Col C', 'Col D'],
+          ['1', 'Poha', '5', '60', '300'],
+          ['2', 'Rava', '10', '40', '400'],
+          ['3', 'Sugar', '2', '45', '90'],
+        ];
+        final inferred = guessMapping(unlabeled)!;
+        expect(inferred.name, 1);
+        expect(inferred.quantity, 2);
+        expect(inferred.rate, 3);
+        expect(inferred.amount, 4);
+      },
+    );
+
+    test(
+      'product can be saved without selling price and filled later',
+      () async {
+        final store = await repo.createStore(
+          name: 'Shop',
+          category: 'kirana',
+          seedStarterItems: false,
+        );
+        final p = await repo.upsertProduct(
+          storeId: store.id,
+          name: 'Poha',
+          unit: MeasureUnit.weight,
+          sellingPricePaise: 0,
+        );
+        expect(p.sellingPricePaise, 0);
+        await repo.setProductSellingPriceIfUnset(p.id, 6500);
+        final updated = (await repo.getProducts(storeId: store.id)).single;
+        expect(updated.sellingPricePaise, 6500);
+        // Must not overwrite an already-set price.
+        await repo.setProductSellingPriceIfUnset(p.id, 9900);
+        final kept = (await repo.getProducts(storeId: store.id)).single;
+        expect(kept.sellingPricePaise, 6500);
+      },
+    );
 
     test('long lists are counted, and long scripts split', () {
       expect(

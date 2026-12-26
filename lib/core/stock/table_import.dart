@@ -28,6 +28,7 @@ class ColumnMapping {
     this.unit,
     this.rate,
     this.amount,
+    this.sellingPrice,
   });
 
   /// Index of the header row, or -1 when the file has none.
@@ -37,6 +38,7 @@ class ColumnMapping {
   final int? unit;
   final int? rate;
   final int? amount;
+  final int? sellingPrice;
 }
 
 List<List<String>> parseCsv(List<int> bytes) {
@@ -45,7 +47,8 @@ List<List<String>> parseCsv(List<int> bytes) {
   final firstLine = text.split('\n').first;
   var delimiter = ',';
   for (final d in ['\t', ';']) {
-    if (d.allMatches(firstLine).length > delimiter.allMatches(firstLine).length) {
+    if (d.allMatches(firstLine).length >
+        delimiter.allMatches(firstLine).length) {
       delimiter = d;
     }
   }
@@ -174,40 +177,303 @@ int? _columnIndex(String? reference) {
 }
 
 const _headerWords = {
-  'name': ['item', 'name', 'product', 'particular', 'description', 'goods', 'सामान', 'वस्तु', 'आइटम', 'વસ્તુ', 'આઇટમ', 'વિગત'],
-  'quantity': ['qty', 'quantity', 'मात्रा', 'नग', 'જથ્થો', 'નંગ'],
-  'unit': ['unit', 'uom', 'इकाई', 'એકમ'],
-  'rate': ['rate', 'price', 'cost', 'भाव', 'दर', 'ભાવ', 'દર'],
-  'amount': ['amount', 'total', 'value', 'रकम', 'राशि', 'રકમ'],
+  'name': [
+    'item',
+    'name',
+    'product',
+    'particular',
+    'description',
+    'desc',
+    'goods',
+    'material',
+    'sku',
+    'commodity',
+    'सामान',
+    'वस्तु',
+    'आइटम',
+    'नाम',
+    'વસ્તુ',
+    'આઇટમ',
+    'વિગત',
+    'નામ',
+  ],
+  'quantity': [
+    'qty',
+    'quantity',
+    'opening stock',
+    'closing stock',
+    'current stock',
+    'stock',
+    'opening',
+    'balance',
+    'count',
+    'weight',
+    'मात्रा',
+    'नग',
+    'स्टॉक',
+    'જથ્થો',
+    'નંગ',
+    'સ્ટોક',
+  ],
+  'unit': ['unit', 'uom', 'pack', 'measure', 'इकाई', 'એકમ', 'યુનિટ'],
+  'sellingPrice': [
+    'selling price',
+    'sale price',
+    'sell price',
+    'selling rate',
+    'mrp',
+    'sp',
+    'retail price',
+    'बिक्री भाव',
+    'विक्रय मूल्य',
+    'વેચાણ ભાવ',
+  ],
+  'rate': [
+    'purchase rate',
+    'purchase price',
+    'cost price',
+    'buy price',
+    'unit cost',
+    'unit price',
+    'rate',
+    'price',
+    'cost',
+    'cp',
+    'भाव',
+    'दर',
+    'खरीद भाव',
+    'ભાવ',
+    'દર',
+    'ખરીદ ભાવ',
+  ],
+  'amount': [
+    'line total',
+    'net amount',
+    'taxable value',
+    'amount',
+    'total',
+    'value',
+    'amt',
+    'रकम',
+    'राशि',
+    'कुल',
+    'રકમ',
+    'કુલ',
+  ],
 };
 
-/// Finds the header row and columns, or null if the user has to choose.
+final RegExp _unitTokenPattern = RegExp(
+  r'^(kg|kgs|kilo|g|gm|gms|gram|grams|l|lt|ltr|litre|liter|ml|pc|pcs|piece|pieces|nos|no|box|bag|dozen|doz|pack|pkt|dabba|can|bottle|btl|qtl|quintal|किलो|ग्राम|लीटर|नग|दर्जन|કિલો|ગ્રામ|લિટર|નંગ|ડઝન)$',
+  caseSensitive: false,
+  unicode: true,
+);
+
+/// Finds the best header row across the top 15 rows (skipping title banners
+/// like "KIRANA STORE OPENING STOCK"), or infers columns directly from cell
+/// contents when headers are missing or unfamiliar. Zero LLM tokens.
 ColumnMapping? guessMapping(List<List<String>> rows) {
+  ColumnMapping? best;
+  var bestScore = 0;
+
   for (var r = 0; r < rows.length && r < 15; r++) {
+    final row = rows[r];
+    final nonEmpty = row.where((c) => c.trim().isNotEmpty).length;
+    if (nonEmpty < 2) continue;
+
     final found = <String, int>{};
-    for (var c = 0; c < rows[r].length; c++) {
-      final header = rows[r][c].toLowerCase();
+    for (var c = 0; c < row.length; c++) {
+      final header = row[c].toLowerCase().trim();
       if (header.isEmpty) continue;
-      for (final entry in _headerWords.entries) {
-        if (!found.containsKey(entry.key) &&
-            entry.value.any(header.contains)) {
-          found[entry.key] = c;
+      // Avoid mistaking a long title banner cell for a column heading.
+      if (header.length > 42) continue;
+      // Check `sellingPrice` before `rate` so "Selling Price" doesn't collide
+      // with "price".
+      for (final key in const [
+        'sellingPrice',
+        'name',
+        'quantity',
+        'unit',
+        'rate',
+        'amount',
+      ]) {
+        if (found.containsKey(key)) continue;
+        final words = _headerWords[key]!;
+        if (words.any(header.contains)) {
+          found[key] = c;
           break;
         }
       }
     }
+
     if (found.containsKey('name') && found.length >= 2) {
-      return ColumnMapping(
-        headerRow: r,
-        name: found['name']!,
-        quantity: found['quantity'],
-        unit: found['unit'],
-        rate: found['rate'],
-        amount: found['amount'],
-      );
+      // Strongly prefer rows with more matched headers and actual data below.
+      final score = found.length * 10 + (r + 1 < rows.length ? 3 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = ColumnMapping(
+          headerRow: r,
+          name: found['name']!,
+          quantity: found['quantity'],
+          unit: found['unit'],
+          rate: found['rate'],
+          amount: found['amount'],
+          sellingPrice: found['sellingPrice'],
+        );
+      }
     }
   }
-  return null;
+  if (best != null) return best;
+
+  return inferMappingFromContent(rows);
+}
+
+/// Infers column roles directly from cell data when headers are absent or
+/// non-standard. Skips leading banner rows automatically.
+ColumnMapping? inferMappingFromContent(List<List<String>> rows) {
+  if (rows.length < 2) return null;
+  final width = rows.fold(0, (w, r) => r.length > w ? r.length : w);
+  if (width < 2) return null;
+
+  // Find first row that looks like tabular data (at least 2 non-empty cells).
+  var startRow = 0;
+  for (var r = 0; r < rows.length && r < 10; r++) {
+    final filled = rows[r].where((c) => c.trim().isNotEmpty).length;
+    if (filled >= 2) {
+      startRow = r;
+      break;
+    }
+  }
+  // If `startRow` itself has mostly text while following rows have numbers,
+  // treat `startRow` as the header row.
+  bool rowHasNumeric(List<String> row) => row.any(
+    (c) => parseNumber(c) != null && !RegExp(r'^[a-zA-Z]').hasMatch(c.trim()),
+  );
+  final hasHeader =
+      startRow + 1 < rows.length &&
+      !rowHasNumeric(rows[startRow]) &&
+      rowHasNumeric(rows[startRow + 1]);
+  final dataStart = hasHeader ? startRow + 1 : startRow;
+  final sampleEnd = rows.length < dataStart + 30 ? rows.length : dataStart + 30;
+  if (dataStart >= sampleEnd) return null;
+
+  final nameScores = List<double>.filled(width, 0);
+  final unitScores = List<double>.filled(width, 0);
+  final numCols = <int, List<double>>{};
+
+  for (var c = 0; c < width; c++) {
+    var total = 0;
+    var textLike = 0;
+    var unitLike = 0;
+    var serialLike = 0;
+    final nums = <double>[];
+    for (var r = dataStart; r < sampleEnd; r++) {
+      final raw = c < rows[r].length ? rows[r][c].trim() : '';
+      if (raw.isEmpty) continue;
+      total++;
+      if (_unitTokenPattern.hasMatch(raw)) {
+        unitLike++;
+        continue;
+      }
+      final n = parseNumber(raw);
+      final isPureNumber =
+          n != null &&
+          RegExp(
+            r'^[₹\s,.\d/-]+(?:\s*(?:kg|kgs|g|gm|gms|l|lt|ltr|ml|pc|pcs|nos))?$',
+            caseSensitive: false,
+          ).hasMatch(asciiDigits(raw));
+      if (isPureNumber) {
+        nums.add(n);
+        if (n == (r - dataStart + 1).toDouble()) serialLike++;
+      } else if (RegExp(r'[\p{L}]', unicode: true).hasMatch(raw)) {
+        textLike++;
+      }
+    }
+    if (total == 0) continue;
+    unitScores[c] = unitLike / total;
+    nameScores[c] = textLike / total;
+    // Ignore serial-number columns (1, 2, 3, ...).
+    if (nums.length / total >= 0.5 && serialLike < nums.length * 0.85) {
+      numCols[c] = nums;
+    }
+  }
+
+  // Pick the strongest text column as item name.
+  int? nameCol;
+  var bestName = 0.5;
+  for (var c = 0; c < width; c++) {
+    if (unitScores[c] >= 0.5) continue;
+    if (nameScores[c] > bestName) {
+      bestName = nameScores[c];
+      nameCol = c;
+    }
+  }
+  if (nameCol == null || numCols.isEmpty) return null;
+
+  int? unitCol;
+  for (var c = 0; c < width; c++) {
+    if (unitScores[c] >= 0.5) {
+      unitCol = c;
+      break;
+    }
+  }
+
+  final numericIndices = numCols.keys.toList()..sort();
+  int? qtyCol;
+  int? rateCol;
+  int? amountCol;
+
+  // Check if any triple satisfies qty × rate ≈ amount across sample rows.
+  if (numericIndices.length >= 3) {
+    outer:
+    for (final q in numericIndices) {
+      for (final rt in numericIndices) {
+        if (rt == q) continue;
+        for (final am in numericIndices) {
+          if (am == q || am == rt) continue;
+          var matched = 0;
+          var checked = 0;
+          for (var r = dataStart; r < sampleEnd; r++) {
+            final qv = q < rows[r].length ? parseNumber(rows[r][q]) : null;
+            final rv = rt < rows[r].length ? parseNumber(rows[r][rt]) : null;
+            final av = am < rows[r].length ? parseNumber(rows[r][am]) : null;
+            if (qv == null || rv == null || av == null || av <= 0) continue;
+            checked++;
+            if ((qv * rv - av).abs() <= av * 0.05) matched++;
+          }
+          if (checked >= 2 && matched / checked >= 0.7) {
+            qtyCol = q;
+            rateCol = rt;
+            amountCol = am;
+            break outer;
+          }
+        }
+      }
+    }
+  }
+
+  if (qtyCol == null) {
+    // Prefer a numeric column right after name/unit as quantity.
+    qtyCol = numericIndices.firstWhere(
+      (c) => c > nameCol!,
+      orElse: () => numericIndices.first,
+    );
+    final rest = numericIndices.where((c) => c != qtyCol).toList();
+    if (rest.length == 1) {
+      rateCol = rest.first;
+    } else if (rest.length >= 2) {
+      rateCol = rest.first;
+      amountCol = rest.last;
+    }
+  }
+
+  return ColumnMapping(
+    headerRow: hasHeader ? startRow : -1,
+    name: nameCol,
+    quantity: qtyCol,
+    unit: unitCol,
+    rate: rateCol,
+    amount: amountCol,
+  );
 }
 
 ScannedDocument documentFromTable(
@@ -230,9 +496,11 @@ ScannedDocument documentFromTable(
       ScannedLine(
         name: name,
         quantity: quantity == null || quantity <= 0 ? null : quantity,
-        unit: cleanText(cell(rows[r], mapping.unit)) ?? unitSuffix(quantityText),
+        unit:
+            cleanText(cell(rows[r], mapping.unit)) ?? unitSuffix(quantityText),
         ratePaise: parsePaise(cell(rows[r], mapping.rate)),
         amountPaise: parsePaise(cell(rows[r], mapping.amount)),
+        sellingPricePaise: parsePaise(cell(rows[r], mapping.sellingPrice)),
       ),
     );
   }

@@ -2,9 +2,6 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/hisaab/day_report.dart';
-import '../../../data/repositories/day_report_repository.dart';
-import '../../../data/sarvam/sarvam_summary_speaker.dart';
 import '../../../app/app_providers.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/logging/logger.dart';
@@ -315,26 +312,12 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
           lastCommand: command,
         );
       case GetReportCommand():
-        final settings = await repo.getSettings();
-        final language = settings?.languageCode ?? 'en';
-        final storeId = settings?.activeStoreId ?? (await repo.getStores()).first.id;
-        final report = await loadDayReport(
-          ref.read(appDatabaseProvider),
-          repo,
-          storeId: storeId,
-        );
-        final msg = buildSummaryScript(report, language);
-        try {
-          await ref
-              .read(summarySpeakerProvider)
-              ?.play(msg, languageCode: summaryTtsLanguage(language));
-        } catch (_) {
-          // The summary stays on screen when audio is unavailable.
-        }
+        // Open Today's Summary sheet with localized text and play cached Bulbul
+        // audio once (avoids double-synthesizing or paying while navigating).
         state = state.copyWith(
           mode: VoiceSessionMode.actionResult,
-          message: msg,
-          pendingNavigateTo: '/hisaab',
+          message: 'Opening today\'s summary...',
+          pendingNavigateTo: '/hisaab?speak=1',
           lastCommand: command,
         );
       case GetStockCommand(:final query):

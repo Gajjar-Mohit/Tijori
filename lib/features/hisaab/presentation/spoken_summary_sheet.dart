@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/app_providers.dart';
@@ -150,15 +151,17 @@ class _SummarySheetState extends State<_SummarySheet> {
             children: [
               Text(l10n.todaysSummary, style: TijoriText.titleMd(context)),
               const SizedBox(height: TijoriSpacing.sm),
-              Flexible(child: SingleChildScrollView(child: Text(widget.script))),
+              Flexible(
+                child: SingleChildScrollView(child: Text(widget.script)),
+              ),
               if (_error != null) ...[
                 const SizedBox(height: TijoriSpacing.sm),
                 Text(_error!, style: TijoriText.labelMd(context)),
               ],
-              if (widget.speaker != null) ...[
-                const SizedBox(height: TijoriSpacing.sm),
-                Row(
-                  children: [
+              const SizedBox(height: TijoriSpacing.sm),
+              Row(
+                children: [
+                  if (widget.speaker != null) ...[
                     Expanded(
                       child: ElevatedButton.icon(
                         onPressed: _loading ? null : _play,
@@ -168,12 +171,28 @@ class _SummarySheetState extends State<_SummarySheet> {
                     ),
                     const SizedBox(width: TijoriSpacing.sm),
                     IconButton.outlined(
+                      tooltip: l10n.stop,
                       onPressed: widget.speaker!.stop,
                       icon: const Icon(Icons.stop_rounded),
                     ),
-                  ],
-                ),
-              ],
+                    const SizedBox(width: TijoriSpacing.xs),
+                  ] else
+                    const Spacer(),
+                  IconButton.filled(
+                    tooltip: l10n.speakToCreateBill,
+                    style: IconButton.styleFrom(
+                      backgroundColor: TijoriColors.primary,
+                      foregroundColor: TijoriColors.surface,
+                    ),
+                    onPressed: () {
+                      widget.speaker?.stop();
+                      Navigator.pop(context);
+                      context.push('/listening');
+                    },
+                    icon: const Icon(Icons.mic_rounded),
+                  ),
+                ],
+              ),
             ],
           ),
         ),

@@ -204,9 +204,7 @@ class FakeIntentParser implements IntentParser {
         lower == 'stop') {
       return RejectCommand(rawTranscript: text);
     }
-    if (lower.contains('hisaab') ||
-        lower.contains('summary') ||
-        lower.contains('report')) {
+    if (_isSummaryQuery(lower)) {
       return GetReportCommand(rawTranscript: text);
     }
     if (lower.contains('order list')) {
@@ -334,6 +332,39 @@ class FakeIntentParser implements IntentParser {
       rawTranscript: text,
       reason: 'Could not understand "$text". Try "2 kilo aata, 1 litre tel".',
     );
+  }
+
+  /// Zero-token intent detector for "today's summary" across English, Hindi,
+  /// and Gujarati (Romanized and native scripts).
+  bool _isSummaryQuery(String lower) {
+    const directKeywords = [
+      'hisaab',
+      'hisab',
+      'summary',
+      'report',
+      'हिसाब',
+      'सारांश',
+      'समरी',
+      'હિસાબ',
+      'સમરી',
+      'સારાંશ',
+    ];
+    if (directKeywords.any(lower.contains)) return true;
+    final mentionsToday =
+        lower.contains('today') ||
+        lower.contains('aaj') ||
+        lower.contains('आज') ||
+        lower.contains('આજ');
+    final mentionsSales =
+        lower.contains('sale') ||
+        lower.contains('bikri') ||
+        lower.contains('vechan') ||
+        lower.contains('kamai') ||
+        lower.contains('total') ||
+        lower.contains('बिक्री') ||
+        lower.contains('કમાઈ') ||
+        lower.contains('વેચાણ');
+    return mentionsToday && mentionsSales;
   }
 
   /// Strips trailing punctuation and converts Hindi/Gujarati/English number

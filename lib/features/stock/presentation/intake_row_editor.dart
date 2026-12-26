@@ -83,8 +83,10 @@ class _IntakeRowEditorState extends State<IntakeRowEditor> {
       setState(() => _error = 'Enter a valid cost, or leave it empty');
       return;
     }
-    if (_product == null && (sell == null || sell <= 0)) {
-      setState(() => _error = 'Set a selling price for the new item');
+    if (_product == null &&
+        _sell.text.trim().isNotEmpty &&
+        (sell == null || sell <= 0)) {
+      setState(() => _error = 'Enter a valid selling price, or leave it empty');
       return;
     }
     widget.row
@@ -93,7 +95,9 @@ class _IntakeRowEditorState extends State<IntakeRowEditor> {
       ..unit = _unit
       ..baseQuantity = quantity
       ..unitCostPaise = _cost.text.trim().isEmpty ? null : cost
-      ..sellingPricePaise = _product == null ? sell : null
+      ..sellingPricePaise = _product == null && _sell.text.trim().isNotEmpty
+          ? sell
+          : null
       ..fromLastPrice = false
       ..assumedUnit = false
       ..confirmed = true
@@ -192,7 +196,9 @@ class _IntakeRowEditorState extends State<IntakeRowEditor> {
                   decimal: true,
                 ),
                 decoration: InputDecoration(
-                  labelText: 'Selling price ₹ per ${_unit.rateLabel}',
+                  labelText:
+                      'Selling price ₹ per ${_unit.rateLabel} (optional)',
+                  helperText: 'Leave empty to set it later while billing',
                 ),
               ),
             ],

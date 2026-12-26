@@ -36,7 +36,7 @@ class _EditableBillLine {
   final String name;
   final MeasureUnit unit;
   int baseQuantity;
-  final int unitPricePaise;
+  int unitPricePaise;
   final int? costPricePaise;
 
   int get stepBase => unit == MeasureUnit.count ? 1 : 500;
@@ -116,10 +116,12 @@ class _EditBillScreenState extends ConsumerState<EditBillScreen> {
                   style: TijoriText.titleMd(ctx),
                 ),
                 trailing: Text(
-                  formatRate(
-                    p.sellingPricePaise,
-                    MeasureUnit.fromKey(p.unitKey).rateLabel,
-                  ),
+                  p.sellingPricePaise > 0
+                      ? formatRate(
+                          p.sellingPricePaise,
+                          MeasureUnit.fromKey(p.unitKey).rateLabel,
+                        )
+                      : 'Price pending',
                   style: TijoriText.labelMd(ctx),
                 ),
                 onTap: () => Navigator.pop(ctx, p),
@@ -130,6 +132,13 @@ class _EditBillScreenState extends ConsumerState<EditBillScreen> {
     );
     if (picked == null) return;
     final unit = MeasureUnit.fromKey(picked.unitKey);
+    var ratePaise = picked.sellingPricePaise;
+    if (ratePaise <= 0) {
+      if (!mounted) return;
+      final entered = await _askPriceDialog(l10n, picked.name, unit);
+      if (entered == null || entered <= 0) return;
+      ratePaise = entered;
+    }
     setState(() {
       final existing = _lines.indexWhere((l) => l.productId == picked.id);
       if (existing >= 0) {
@@ -141,12 +150,118 @@ class _EditBillScreenState extends ConsumerState<EditBillScreen> {
             name: picked.name,
             unit: unit,
             baseQuantity: unit.factor,
-            unitPricePaise: picked.sellingPricePaise,
+            unitPricePaise: ratePaise,
             costPricePaise: picked.costPricePaise,
           ),
         );
       }
     });
+  }
+
+  Future<int?> _askPriceDialog(
+    AppLocalizations l10n,
+    String name,
+    MeasureUnit unit,
+  ) async {
+    final ctrl = TextEditingController();
+    final result = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(CatalogLocalizer.productName(l10n, name)),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(
+            prefixText: '₹ ',
+            labelText: l10n.ratePerUnit(unit.rateLabel),
+            hintText: '0.00',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(l10n.cancel),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final paise = parseRupeesToPaise(ctrl.text);
+              if (paise != null && paise > 0) Navigator.pop(ctx, paise);
+            },
+            child: Text(l10n.save),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    return result;
+  }
+
+  Future<void> _editLineDialog(
+    AppLocalizations l10n,
+    _EditableBillLine line,
+  ) async {
+    final qtyCtrl = TextEditingController(
+      text: formatQuantity(line.baseQuantity, line.unit),
+    );
+    final rateCtrl = TextEditingController(
+      text: (line.unitPricePaise / 100).toStringAsFixed(
+        line.unitPricePaise % 100 == 0 ? 0 : 2,
+      ),
+    );
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          l10n.editItemTitle(CatalogLocalizer.productName(l10n, line.name)),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: qtyCtrl,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText:
+                    '${l10n.unit} (${line.unit.rateLabel} / ${line.unit.baseLabel})',
+              ),
+            ),
+            const SizedBox(height: TijoriSpacing.sm),
+            TextField(
+              controller: rateCtrl,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                prefixText: '₹ ',
+                labelText: l10n.ratePerUnit(line.unit.rateLabel),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l10n.cancel),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              final qty = parseQuantityToBase(qtyCtrl.text, line.unit);
+              final rate = parseRupeesToPaise(rateCtrl.text);
+              if (qty != null && qty > 0) line.baseQuantity = qty;
+              if (rate != null && rate > 0) line.unitPricePaise = rate;
+              Navigator.pop(ctx, true);
+            },
+            child: Text(l10n.save),
+          ),
+        ],
+      ),
+    );
+    qtyCtrl.dispose();
+    rateCtrl.dispose();
+    if (saved == true && mounted) setState(() {});
   }
 
   Future<void> _saveChanges(AppLocalizations l10n) async {
@@ -156,25 +271,32 @@ class _EditBillScreenState extends ConsumerState<EditBillScreen> {
       _error = null;
     });
     try {
-      await ref
-          .read(shopRepositoryProvider)
-          .replaceBill(
-            originalBillId: _bill!.id,
-            paymentMode: _paymentMode,
-            customerId: _paymentMode == 'udhaar' ? _customerId : null,
-            items: _lines
-                .map(
-                  (l) => BillItemInput(
-                    productId: l.productId,
-                    productName: l.name,
-                    unit: l.unit,
-                    baseQuantity: l.baseQuantity,
-                    unitPricePaise: l.unitPricePaise,
-                    costPricePaise: l.costPricePaise,
-                  ),
-                )
-                .toList(),
+      final repo = ref.read(shopRepositoryProvider);
+      await repo.replaceBill(
+        originalBillId: _bill!.id,
+        paymentMode: _paymentMode,
+        customerId: _paymentMode == 'udhaar' ? _customerId : null,
+        items: _lines
+            .map(
+              (l) => BillItemInput(
+                productId: l.productId,
+                productName: l.name,
+                unit: l.unit,
+                baseQuantity: l.baseQuantity,
+                unitPricePaise: l.unitPricePaise,
+                costPricePaise: l.costPricePaise,
+              ),
+            )
+            .toList(),
+      );
+      for (final l in _lines) {
+        if (l.productId != null && l.unitPricePaise > 0) {
+          await repo.setProductSellingPriceIfUnset(
+            l.productId!,
+            l.unitPricePaise,
           );
+        }
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -352,32 +474,36 @@ class _EditBillScreenState extends ConsumerState<EditBillScreen> {
                                   child: Row(
                                     children: [
                                       Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              CatalogLocalizer.productName(
-                                                l10n,
-                                                _lines[i].name,
+                                        child: InkWell(
+                                          onTap: () =>
+                                              _editLineDialog(l10n, _lines[i]),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                CatalogLocalizer.productName(
+                                                  l10n,
+                                                  _lines[i].name,
+                                                ),
+                                                style: TijoriText.titleMd(
+                                                  context,
+                                                ),
                                               ),
-                                              style: TijoriText.titleMd(
-                                                context,
+                                              Text(
+                                                formatQuantityByRate(
+                                                  baseQuantity:
+                                                      _lines[i].baseQuantity,
+                                                  ratePaise:
+                                                      _lines[i].unitPricePaise,
+                                                  unit: _lines[i].unit,
+                                                ),
+                                                style: TijoriText.labelMd(
+                                                  context,
+                                                ),
                                               ),
-                                            ),
-                                            Text(
-                                              formatQuantityByRate(
-                                                baseQuantity:
-                                                    _lines[i].baseQuantity,
-                                                ratePaise:
-                                                    _lines[i].unitPricePaise,
-                                                unit: _lines[i].unit,
-                                              ),
-                                              style: TijoriText.labelMd(
-                                                context,
-                                              ),
-                                            ),
-                                          ],
+                                            ],
+                                          ),
                                         ),
                                       ),
                                       IconButton(

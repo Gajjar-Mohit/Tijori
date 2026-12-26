@@ -23,8 +23,10 @@ class ManualEntryScreen extends ConsumerStatefulWidget {
 
 class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
   final _nameCtrl = TextEditingController();
-  final _qtyCtrl = TextEditingController(text: '1 kg');
+  final _qtyCtrl = TextEditingController(text: '1');
   final _amountCtrl = TextEditingController();
+  MeasureUnit _unit = MeasureUnit.weight;
+  bool _amountIsTotal = true;
   String? _formError;
 
   @override
@@ -38,42 +40,40 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
   void _addCustomItem(AppLocalizations l10n) {
     final name = _nameCtrl.text.trim();
     final qtyInput = _qtyCtrl.text.trim();
-    final amountPaise = parseRupeesToPaise(_amountCtrl.text);
+    final enteredPaise = parseRupeesToPaise(_amountCtrl.text);
 
     if (name.isEmpty) {
       setState(() => _formError = l10n.enterItemNameError);
       return;
     }
-    final lowerQty = qtyInput.toLowerCase();
-    final defaultUnit = (lowerQty.contains('l') || lowerQty.contains('ml'))
-        ? MeasureUnit.volume
-        : (lowerQty.contains('pc') ? MeasureUnit.count : MeasureUnit.weight);
-    final baseQty = parseQuantityToBase(qtyInput, defaultUnit);
+    final baseQty = parseQuantityToBase(qtyInput, _unit);
     if (baseQty == null || baseQty <= 0) {
       setState(() => _formError = l10n.enterValidQtyError);
       return;
     }
-    if (amountPaise == null || amountPaise <= 0) {
+    if (enteredPaise == null || enteredPaise <= 0) {
       setState(() => _formError = l10n.enterValidAmountError);
       return;
     }
 
-    final ratePaise = defaultUnit == MeasureUnit.count
-        ? roundHalfUpDiv(amountPaise, baseQty)
-        : roundHalfUpDiv(amountPaise * defaultUnit.factor, baseQty);
+    final ratePaise = _amountIsTotal
+        ? (_unit == MeasureUnit.count
+              ? roundHalfUpDiv(enteredPaise, baseQty)
+              : roundHalfUpDiv(enteredPaise * _unit.factor, baseQty))
+        : enteredPaise;
 
     ref
         .read(billDraftControllerProvider.notifier)
         .addCustomLine(
           name: name,
-          unit: defaultUnit,
+          unit: _unit,
           baseQuantity: baseQty,
           unitPricePaise: ratePaise,
         );
     setState(() {
       _formError = null;
       _nameCtrl.clear();
-      _qtyCtrl.text = '1 kg';
+      _qtyCtrl.text = '1';
       _amountCtrl.clear();
     });
   }
@@ -160,7 +160,8 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
                         for (final p in products)
                           ActionChip(
                             label: Text(
-                              '${CatalogLocalizer.productName(l10n, p.name)} · ${formatRate(p.sellingPricePaise, MeasureUnit.fromKey(p.unitKey).rateLabel)}',
+                              '${CatalogLocalizer.productName(l10n, p.name)} · '
+                              '${p.sellingPricePaise > 0 ? formatRate(p.sellingPricePaise, MeasureUnit.fromKey(p.unitKey).rateLabel) : 'Price pending'}',
                               style: TijoriText.labelMd(context)
                                   .copyWith(color: TijoriColors.primary),
                             ),
@@ -194,14 +195,16 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
                                 l10n,
                                 draft.lines[i].name,
                               ),
-                              subtitle: formatQuantityByRate(
-                                baseQuantity: draft.lines[i].baseQuantity,
-                                ratePaise: draft.lines[i].unitPricePaise,
-                                unit: draft.lines[i].unit,
-                              ),
-                              amountText: formatInr(
-                                draft.lines[i].lineTotalPaise,
-                              ),
+                              subtitle: draft.lines[i].unitPricePaise > 0
+                                  ? formatQuantityByRate(
+                                      baseQuantity: draft.lines[i].baseQuantity,
+                                      ratePaise: draft.lines[i].unitPricePaise,
+                                      unit: draft.lines[i].unit,
+                                    )
+                                  : '${formatQuantity(draft.lines[i].baseQuantity, draft.lines[i].unit)} · Price pending',
+                              amountText: draft.lines[i].unitPricePaise > 0
+                                  ? formatInr(draft.lines[i].lineTotalPaise)
+                                  : '₹—',
                               onTap: () => ref
                                   .read(billDraftControllerProvider.notifier)
                                   .removeLine(draft.lines[i].lineId),
@@ -231,13 +234,31 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
                             ),
                           ),
                           const SizedBox(height: TijoriSpacing.sm),
+                          SegmentedButton<MeasureUnit>(
+                            segments: [
+                              for (final u in MeasureUnit.values)
+                                ButtonSegment(
+                                  value: u,
+                                  label: Text(u.rateLabel),
+                                ),
+                            ],
+                            selected: {_unit},
+                            onSelectionChanged: (s) =>
+                                setState(() => _unit = s.first),
+                          ),
+                          const SizedBox(height: TijoriSpacing.sm),
                           Row(
                             children: [
                               Expanded(
                                 child: TextField(
                                   controller: _qtyCtrl,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
                                   decoration: InputDecoration(
-                                    labelText: l10n.quantityHint,
+                                    labelText: 'Qty (${_unit.rateLabel})',
+                                    hintText: '1.5',
                                   ),
                                 ),
                               ),
@@ -250,11 +271,29 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
                                         decimal: true,
                                       ),
                                   decoration: InputDecoration(
-                                    labelText: l10n.amountHint,
+                                    prefixText: '₹ ',
+                                    labelText: _amountIsTotal
+                                        ? l10n.amountHint
+                                        : 'Rate /${_unit.rateLabel}',
+                                    hintText: '0.00',
                                   ),
                                 ),
                               ),
                             ],
+                          ),
+                          const SizedBox(height: TijoriSpacing.xs),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: () => setState(
+                                () => _amountIsTotal = !_amountIsTotal,
+                              ),
+                              child: Text(
+                                _amountIsTotal
+                                    ? 'Switch to ₹ per ${_unit.rateLabel}'
+                                    : 'Switch to total ₹ amount',
+                              ),
+                            ),
                           ),
                           if (_formError != null) ...[
                             const SizedBox(height: TijoriSpacing.sm),

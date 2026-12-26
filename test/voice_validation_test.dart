@@ -138,6 +138,7 @@ void main() {
       expect(outcome, isA<NeedsClarificationOutcome>());
       final draft = (outcome as NeedsClarificationOutcome).draft!;
       expect(draft.lines.single.doubt?.kind, DoubtKind.missingPrice);
+      expect(draft.lines.single.doubt?.priceChoicesPaise, isEmpty);
       expect(draft.canSave, isFalse);
 
       final reply = await parser.parse(
@@ -188,4 +189,22 @@ void main() {
       expect(d2.totalPaise, 12600 + 56000);
     },
   );
+
+  test('detects localized summary queries with zero LLM tokens', () async {
+    for (final phrase in [
+      "what is today's summary",
+      'todays sales',
+      'aaj ka hisaab',
+      'आज का हिसाब',
+      'आज की बिक्री',
+      'આજનો હિસાબ',
+      'આજનું વેચાણ',
+    ]) {
+      final cmd = await parser.parse(
+        transcript: phrase,
+        currentDraft: const BillDraft(idempotencyKey: 'k-sum'),
+      );
+      expect(cmd, isA<GetReportCommand>(), reason: 'Failed for: $phrase');
+    }
+  });
 }

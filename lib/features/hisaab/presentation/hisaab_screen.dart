@@ -12,11 +12,43 @@ import 'spoken_summary_sheet.dart';
 import '../../../shared/widgets/bill_row.dart';
 
 /// Hisaab screen matching Stitch "Hisaab — Today's summary".
-class HisaabScreen extends ConsumerWidget {
-  const HisaabScreen({super.key});
+class HisaabScreen extends ConsumerStatefulWidget {
+  const HisaabScreen({super.key, this.autoSpeak = false});
+
+  final bool autoSpeak;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HisaabScreen> createState() => _HisaabScreenState();
+}
+
+class _HisaabScreenState extends ConsumerState<HisaabScreen> {
+  bool _spokeOnLaunch = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _maybeAutoSpeak();
+  }
+
+  @override
+  void didUpdateWidget(covariant HisaabScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.autoSpeak && !oldWidget.autoSpeak) {
+      _spokeOnLaunch = false;
+      _maybeAutoSpeak();
+    }
+  }
+
+  void _maybeAutoSpeak() {
+    if (!widget.autoSpeak || _spokeOnLaunch) return;
+    _spokeOnLaunch = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) showSpokenSummary(context, ref);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final hisaabAsync = ref.watch(dailyHisaabProvider);
     final recentBills = ref.watch(recentBillsStreamProvider).value ?? const [];
