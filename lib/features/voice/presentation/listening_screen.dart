@@ -398,7 +398,7 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
           buttonLabel: l10n.save,
           onSubmitted: (paise) => ref
               .read(billDraftControllerProvider.notifier)
-              .updateLinePrice(line.lineId, paise),
+              .setAndPersistLinePrice(line.lineId, paise),
         );
       } else {
         for (final c in doubt.itemChoices) {

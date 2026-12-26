@@ -1110,6 +1110,77 @@ class ShopRepository {
     });
   }
 
+  /// Persists a selling price entered during billing so the user is never asked
+  /// again on future bills.
+  ///
+  /// - If [productId] is given and its selling price is still `0` (pending),
+  ///   sets it to [sellingPricePaise]. Existing non-zero prices are preserved.
+  /// - If [productId] is null (a newly spoken item not yet in stock), creates
+  ///   or matches the product by case-insensitive name and saves its price.
+  /// Returns the persisted product ID.
+  Future<String?> saveBillingSellingPrice({
+    String? productId,
+    String? storeId,
+    required String name,
+    required MeasureUnit unit,
+    required int sellingPricePaise,
+    bool isDemo = false,
+  }) async {
+    final cleanName = name.trim();
+    if (sellingPricePaise <= 0 || cleanName.isEmpty) return productId;
+    return _db.transaction(() async {
+      if (productId != null) {
+        final p = await (_db.select(
+          _db.products,
+        )..where((t) => t.id.equals(productId))).getSingleOrNull();
+        if (p == null) return null;
+        if (p.sellingPricePaise > 0) return p.id;
+        await upsertProduct(
+          id: p.id,
+          name: p.name,
+          unit: MeasureUnit.fromKey(p.unitKey),
+          sellingPricePaise: sellingPricePaise,
+          costPricePaise: p.costPricePaise,
+          stockBaseQty: p.stockBaseQty,
+          lowStockThresholdBaseQty: p.lowStockThresholdBaseQty,
+          aliases: p.aliases,
+          isDemo: p.isDemo,
+        );
+        return p.id;
+      }
+
+      final sid = await _resolveStoreId(storeId);
+      final dupeRow = await _db
+          .customSelect(
+            'SELECT id, selling_price_paise FROM products '
+            'WHERE store_id = ? AND LOWER(name) = LOWER(?) AND deleted_at IS NULL LIMIT 1',
+            variables: [
+              Variable.withString(sid),
+              Variable.withString(cleanName),
+            ],
+          )
+          .getSingleOrNull();
+      if (dupeRow != null) {
+        final dupeId = dupeRow.read<String>('id');
+        final existingPrice = dupeRow.read<int>('selling_price_paise');
+        if (existingPrice <= 0) {
+          await setProductSellingPriceIfUnset(dupeId, sellingPricePaise);
+        }
+        return dupeId;
+      }
+
+      final created = await upsertProduct(
+        storeId: sid,
+        name: cleanName,
+        unit: unit,
+        sellingPricePaise: sellingPricePaise,
+        stockBaseQty: 0,
+        isDemo: isDemo,
+      );
+      return created.id;
+    });
+  }
+
   /// Saves a selling price on a product that was previously left "price pending"
   /// (`sellingPricePaise == 0`), keeping existing non-zero prices untouched.
   Future<void> setProductSellingPriceIfUnset(

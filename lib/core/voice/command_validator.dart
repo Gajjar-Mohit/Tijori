@@ -163,8 +163,19 @@ class CommandValidator {
       }
 
       final product = matches.first;
-      final unit = item.unit ?? MeasureUnit.fromKey(product.unitKey);
-      final qty = item.baseQuantity ?? unit.factor;
+      // Trust the product's catalog unit when already defined so ASR guesses
+      // like "1 pc Aata" or "11 kg Tel" never corrupt the billing unit.
+      final unit = MeasureUnit.fromKey(product.unitKey);
+      var qty = item.baseQuantity ?? unit.factor;
+      if (item.baseQuantity != null && item.unit != null && item.unit != unit) {
+        if (item.unit == MeasureUnit.count && unit != MeasureUnit.count) {
+          qty = item.baseQuantity! * unit.factor;
+        } else if (item.unit != MeasureUnit.count &&
+            unit == MeasureUnit.count) {
+          final converted = (item.baseQuantity! / item.unit!.factor).round();
+          qty = converted > 0 ? converted : 1;
+        }
+      }
 
       // Unclear quantity / unit -> ask with two choices.
       if (item.ambiguousQuantityChoices.length >= 2) {

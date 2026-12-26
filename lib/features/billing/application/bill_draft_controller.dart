@@ -96,17 +96,45 @@ class BillDraftController extends Notifier<BillDraft> {
     );
   }
 
-  void updateLinePrice(String lineId, int newPricePaise) {
+  void updateLinePrice(String lineId, int newPricePaise, {String? productId}) {
     if (newPricePaise <= 0) return;
     state = state.copyWith(
       lines: [
         for (final line in state.lines)
           if (line.lineId == lineId)
-            line.copyWith(unitPricePaise: newPricePaise, clearDoubt: true)
+            line.copyWith(
+              productId: productId ?? line.productId,
+              unitPricePaise: newPricePaise,
+              clearDoubt: true,
+            )
           else
             line,
       ],
     );
+  }
+
+  /// Updates the line's selling price immediately (recalculating line & bill
+  /// totals) AND persists the price to the product catalog in SQLite/outbox so
+  /// future bills auto-calculate it without asking again.
+  Future<void> setAndPersistLinePrice(String lineId, int newPricePaise) async {
+    if (newPricePaise <= 0) return;
+    final target = state.lines.where((l) => l.lineId == lineId).firstOrNull;
+    if (target == null) return;
+    updateLinePrice(lineId, newPricePaise);
+
+    final repo = ref.read(shopRepositoryProvider);
+    final settings = await repo.getSettings();
+    final isDemo = settings?.demoMode ?? false;
+    final savedProductId = await repo.saveBillingSellingPrice(
+      productId: target.productId,
+      name: target.name,
+      unit: target.unit,
+      sellingPricePaise: newPricePaise,
+      isDemo: isDemo,
+    );
+    if (savedProductId != null && target.productId == null) {
+      updateLinePrice(lineId, newPricePaise, productId: savedProductId);
+    }
   }
 
   void resolveQuantityChoice(String lineId, QuantityChoice choice) {

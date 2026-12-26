@@ -132,7 +132,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
               final ctrl = ref.read(billDraftControllerProvider.notifier);
               if (qty != null) ctrl.updateLineQuantity(line.lineId, qty);
               if (price != null && price > 0) {
-                ctrl.updateLinePrice(line.lineId, price);
+                ctrl.setAndPersistLinePrice(line.lineId, price);
               }
               Navigator.pop(ctx, true);
             },
@@ -510,7 +510,7 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
           buttonLabel: l10n.save,
           onSubmitted: (paise) => ref
               .read(billDraftControllerProvider.notifier)
-              .updateLinePrice(line.lineId, paise),
+              .setAndPersistLinePrice(line.lineId, paise),
         );
       } else {
         for (final choice in doubt.itemChoices) {
@@ -526,7 +526,9 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
       }
 
       return DoubtfulRow(
-        title: localizedName,
+        title: doubt.kind == DoubtKind.missingPrice
+            ? '$localizedName · ${formatQuantity(line.baseQuantity, line.unit)}'
+            : localizedName,
         question: question,
         amountText: line.unitPricePaise > 0
             ? formatInr(line.lineTotalPaise)
