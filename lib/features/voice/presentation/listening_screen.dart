@@ -421,6 +421,9 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
             : '₹—',
         choices: buttons,
         customInput: customInput,
+        onRemove: () => ref
+            .read(billDraftControllerProvider.notifier)
+            .removeLine(line.lineId),
       );
     }
 
@@ -432,6 +435,28 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
         unit: line.unit,
       ),
       amountText: formatInr(line.lineTotalPaise),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            formatInr(line.lineTotalPaise),
+            style: TijoriText.rowAmount(context)
+                .copyWith(color: TijoriColors.primary),
+          ),
+          IconButton(
+            tooltip: l10n.remove,
+            visualDensity: VisualDensity.compact,
+            onPressed: () => ref
+                .read(billDraftControllerProvider.notifier)
+                .removeLine(line.lineId),
+            icon: const Icon(
+              Icons.close_rounded,
+              size: 20,
+              color: TijoriColors.danger,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

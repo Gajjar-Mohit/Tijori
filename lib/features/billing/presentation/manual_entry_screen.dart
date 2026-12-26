@@ -205,9 +205,34 @@ class _ManualEntryScreenState extends ConsumerState<ManualEntryScreen> {
                               amountText: draft.lines[i].unitPricePaise > 0
                                   ? formatInr(draft.lines[i].lineTotalPaise)
                                   : '₹—',
-                              onTap: () => ref
-                                  .read(billDraftControllerProvider.notifier)
-                                  .removeLine(draft.lines[i].lineId),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    draft.lines[i].unitPricePaise > 0
+                                        ? formatInr(
+                                            draft.lines[i].lineTotalPaise,
+                                          )
+                                        : '₹—',
+                                    style: TijoriText.rowAmount(context)
+                                        .copyWith(color: TijoriColors.primary),
+                                  ),
+                                  IconButton(
+                                    tooltip: l10n.remove,
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () => ref
+                                        .read(
+                                          billDraftControllerProvider.notifier,
+                                        )
+                                        .removeLine(draft.lines[i].lineId),
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      size: 20,
+                                      color: TijoriColors.danger,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ],

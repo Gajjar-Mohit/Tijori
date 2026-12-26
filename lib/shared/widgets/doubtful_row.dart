@@ -12,6 +12,7 @@ class DoubtfulRow extends StatelessWidget {
     required this.amountText,
     this.choices = const [],
     this.customInput,
+    this.onRemove,
   });
 
   final String title;
@@ -19,6 +20,7 @@ class DoubtfulRow extends StatelessWidget {
   final String amountText;
   final List<DoubtChoiceButton> choices;
   final Widget? customInput;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +49,19 @@ class DoubtfulRow extends StatelessWidget {
                 ),
               ),
               Text(amountText, style: TijoriText.rowAmount(context)),
+              if (onRemove != null) ...[
+                const SizedBox(width: TijoriSpacing.xs),
+                IconButton(
+                  tooltip: 'Remove',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onRemove,
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    size: 20,
+                    color: TijoriColors.danger,
+                  ),
+                ),
+              ],
             ],
           ),
           if (choices.isNotEmpty) ...[

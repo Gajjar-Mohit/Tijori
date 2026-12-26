@@ -535,6 +535,9 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
             : '₹—',
         choices: buttons,
         customInput: customInput,
+        onRemove: () => ref
+            .read(billDraftControllerProvider.notifier)
+            .removeLine(line.lineId),
       );
     }
 
@@ -547,6 +550,28 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
       ),
       amountText: formatInr(line.lineTotalPaise),
       onTap: () => _editLineDialog(l10n, line),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            formatInr(line.lineTotalPaise),
+            style: TijoriText.rowAmount(context)
+                .copyWith(color: TijoriColors.primary),
+          ),
+          IconButton(
+            tooltip: l10n.remove,
+            visualDensity: VisualDensity.compact,
+            onPressed: () => ref
+                .read(billDraftControllerProvider.notifier)
+                .removeLine(line.lineId),
+            icon: const Icon(
+              Icons.close_rounded,
+              size: 20,
+              color: TijoriColors.danger,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
