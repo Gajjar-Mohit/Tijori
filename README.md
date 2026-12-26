@@ -47,7 +47,7 @@ flutter run
 For **Sarvam AI voice**, enter your API subscription key inside the app under **Profile → Settings → Sarvam AI (Saaras v4)**. It is stored strictly in platform secure storage (`flutter_secure_storage`) and never synced or logged.
 
 ### 3. Database setup (Supabase)
-Apply `supabase/migrations/0001_initial_schema.sql` to your Postgres 17 Supabase project to create multi-store tables, RLS policies, derived views, and atomic ledger RPCs. For Email OTP sign-in, ensure your Supabase Auth email template includes `{{ .Token }}`.
+Apply `supabase/migrations/0001_initial_schema.sql` to your Postgres 17 Supabase project to create multi-store tables, RLS policies, derived views, and atomic ledger RPCs. The app uses **Email + Password** auth (turn off **Confirm email** in Supabase Auth settings if you want instant sign-up without email verification links).
 
 ### 4. Build & Verify
 ```sh

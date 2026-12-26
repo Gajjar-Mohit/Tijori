@@ -19,7 +19,19 @@ final supabaseClientProvider = Provider<SupabaseClient?>((ref) {
   }
 });
 
-/// Handles real Supabase Email OTP authentication and session management.
+/// Result returned from email + password sign-up.
+class SignUpResult {
+  const SignUpResult({
+    required this.user,
+    required this.needsEmailConfirmation,
+  });
+
+  final User? user;
+  final bool needsEmailConfirmation;
+}
+
+/// Handles real Supabase Email + Password authentication (plus optional OTP)
+/// and session management.
 class AuthController {
   AuthController(this._ref);
 
@@ -34,6 +46,154 @@ class AuthController {
   bool get isSignedIn => currentUser != null;
 
   Stream<AuthState>? get onAuthStateChange => _client?.auth.onAuthStateChange;
+
+  /// Signs in an existing user with email and password.
+  Future<User> signInWithPassword({
+    required String email,
+    required String password,
+  }) async {
+    final trimmed = email.trim().toLowerCase();
+    if (!_looksLikeEmail(trimmed)) {
+      throw const ValidationError(
+        'Enter a valid email address',
+        field: 'email',
+      );
+    }
+    if (password.length < 6) {
+      throw const ValidationError(
+        'Password must be at least 6 characters',
+        field: 'password',
+      );
+    }
+    final client = _client;
+    if (client == null) {
+      throw ValidationError(
+        SupabaseConfig.unavailableReason ??
+            'Cloud sync is not configured in this build.',
+      );
+    }
+    try {
+      final response = await client.auth.signInWithPassword(
+        email: trimmed,
+        password: password,
+      );
+      final user = response.user ?? client.auth.currentUser;
+      if (user == null) {
+        throw const ValidationError('Sign in succeeded without a user.');
+      }
+      await _ref
+          .read(shopRepositoryProvider)
+          .signIn(
+            userId: user.id,
+            email: user.email ?? trimmed,
+            ownerName: user.email?.split('@').first,
+          );
+      AppLogger.info('Auth', 'Signed in with email + password');
+      return user;
+    } on AuthException catch (e) {
+      AppLogger.warn(
+        'Auth',
+        'signInWithPassword failed: ${e.code ?? e.message}',
+      );
+      throw ValidationError(_friendlyAuthMessage(e), field: 'password');
+    } catch (e) {
+      AppLogger.warn('Auth', 'signInWithPassword error: ${e.runtimeType}');
+      throw const ValidationError(
+        'Could not reach Supabase Auth. Check your internet connection.',
+      );
+    }
+  }
+
+  /// Creates a new account with email and password.
+  /// If Supabase "Confirm email" is enabled, [SignUpResult.needsEmailConfirmation]
+  /// will be `true` and the user won't get a session until confirmed.
+  Future<SignUpResult> signUpWithPassword({
+    required String email,
+    required String password,
+    String? ownerName,
+  }) async {
+    final trimmed = email.trim().toLowerCase();
+    if (!_looksLikeEmail(trimmed)) {
+      throw const ValidationError(
+        'Enter a valid email address',
+        field: 'email',
+      );
+    }
+    if (password.length < 6) {
+      throw const ValidationError(
+        'Password must be at least 6 characters',
+        field: 'password',
+      );
+    }
+    final client = _client;
+    if (client == null) {
+      throw ValidationError(
+        SupabaseConfig.unavailableReason ??
+            'Cloud sync is not configured in this build.',
+      );
+    }
+    try {
+      final cleanName = ownerName?.trim();
+      final response = await client.auth.signUp(
+        email: trimmed,
+        password: password,
+        data: (cleanName != null && cleanName.isNotEmpty)
+            ? {'name': cleanName}
+            : null,
+      );
+      final user = response.user;
+      final session = response.session;
+      if (session != null && user != null) {
+        await _ref
+            .read(shopRepositoryProvider)
+            .signIn(
+              userId: user.id,
+              email: user.email ?? trimmed,
+              ownerName: (cleanName != null && cleanName.isNotEmpty)
+                  ? cleanName
+                  : user.email?.split('@').first,
+            );
+        AppLogger.info('Auth', 'Account created and signed in');
+        return SignUpResult(user: user, needsEmailConfirmation: false);
+      }
+      AppLogger.info('Auth', 'Account created; awaiting email confirmation');
+      return SignUpResult(user: user, needsEmailConfirmation: true);
+    } on AuthException catch (e) {
+      AppLogger.warn(
+        'Auth',
+        'signUpWithPassword failed: ${e.code ?? e.message}',
+      );
+      throw ValidationError(_friendlyAuthMessage(e), field: 'email');
+    } catch (e) {
+      AppLogger.warn('Auth', 'signUpWithPassword error: ${e.runtimeType}');
+      throw const ValidationError(
+        'Could not reach Supabase Auth. Check your internet connection.',
+      );
+    }
+  }
+
+  /// Sends a password reset email via Supabase Auth.
+  Future<void> sendPasswordReset(String email) async {
+    final trimmed = email.trim().toLowerCase();
+    if (!_looksLikeEmail(trimmed)) {
+      throw const ValidationError(
+        'Enter your email address first',
+        field: 'email',
+      );
+    }
+    final client = _client;
+    if (client == null) {
+      throw ValidationError(
+        SupabaseConfig.unavailableReason ??
+            'Cloud sync is not configured in this build.',
+      );
+    }
+    try {
+      await client.auth.resetPasswordForEmail(trimmed);
+    } on AuthException catch (e) {
+      throw ValidationError(_friendlyAuthMessage(e), field: 'email');
+    }
+  }
 
   /// Sends a one-time verification code to [email].
   Future<void> sendEmailOtp(String email) async {
@@ -177,6 +337,20 @@ class AuthController {
   static String _friendlyAuthMessage(AuthException e) {
     final code = (e.code ?? '').toLowerCase();
     final msg = e.message.toLowerCase();
+    if (code == 'invalid_credentials' ||
+        msg.contains('invalid login credentials')) {
+      return 'Incorrect email or password. Try again or create an account.';
+    }
+    if (code == 'email_not_confirmed' || msg.contains('email not confirmed')) {
+      return 'Email not confirmed yet. Confirm via email or turn off "Confirm email" in Supabase Auth settings.';
+    }
+    if (code == 'user_already_exists' ||
+        msg.contains('user already registered')) {
+      return 'An account already exists with this email. Switch to Sign in.';
+    }
+    if (code == 'weak_password' || msg.contains('weak password')) {
+      return 'Password is too weak. Use at least 6 characters.';
+    }
     if (code == 'over_email_send_rate_limit' ||
         msg.contains('rate limit') ||
         msg.contains('security purposes')) {

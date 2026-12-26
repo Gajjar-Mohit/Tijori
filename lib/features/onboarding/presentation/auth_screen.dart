@@ -12,7 +12,7 @@ import '../../../shared/widgets/demo_badge.dart';
 import '../../../shared/widgets/tijori_logo.dart';
 import '../application/auth_controller.dart';
 
-/// `[00.1 Auth]` Email OTP sign-in backed by Supabase Auth.
+/// `[00.1 Auth]` Email + Password sign-in / sign-up backed by Supabase Auth.
 /// Returning owners with a registered store go straight to `/counter`.
 /// Offline demo bypass is only shown when cloud keys are absent in non-release builds.
 class AuthScreen extends ConsumerStatefulWidget {
@@ -23,54 +23,82 @@ class AuthScreen extends ConsumerStatefulWidget {
 }
 
 class _AuthScreenState extends ConsumerState<AuthScreen> {
+  final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
-  final _otpCtrl = TextEditingController();
-  bool _otpSent = false;
+  final _passwordCtrl = TextEditingController();
+  bool _isSignUp = false;
+  bool _obscurePassword = true;
   bool _busy = false;
   String? _error;
+  String? _info;
 
   @override
   void dispose() {
+    _nameCtrl.dispose();
     _emailCtrl.dispose();
-    _otpCtrl.dispose();
+    _passwordCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _sendOtp() async {
+  Future<void> _submit() async {
     if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
+      _info = null;
     });
     try {
-      await ref.read(authControllerProvider).sendEmailOtp(_emailCtrl.text);
-      if (!mounted) return;
-      setState(() => _otpSent = true);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _verifyOtp() async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await ref
-          .read(authControllerProvider)
-          .verifyEmailOtp(email: _emailCtrl.text, token: _otpCtrl.text);
-      // Restore cloud stores & bills before routing so returning users go
+      final auth = ref.read(authControllerProvider);
+      if (_isSignUp) {
+        final res = await auth.signUpWithPassword(
+          email: _emailCtrl.text,
+          password: _passwordCtrl.text,
+          ownerName: _nameCtrl.text,
+        );
+        if (res.needsEmailConfirmation) {
+          if (!mounted) return;
+          setState(() {
+            _info = 'Account created! Please confirm your email link (or turn off "Confirm email" in Supabase Auth settings), then tap Sign in.';
+            _isSignUp = false;
+          });
+          return;
+        }
+      } else {
+        await auth.signInWithPassword(
+          email: _emailCtrl.text,
+          password: _passwordCtrl.text,
+        );
+      }
+      // Restore cloud stores & bills before routing so returning owners go
       // straight to their home counter on a fresh phone.
       await ref.read(syncServiceProvider).syncNow();
       await _routeAfterSignIn();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.toString());
+      setState(
+        () => _error = e.toString().replaceFirst(RegExp(r'^[A-Za-z]+:\s*'), ''),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _forgotPassword() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _info = null;
+    });
+    try {
+      await ref.read(authControllerProvider).sendPasswordReset(_emailCtrl.text);
+      if (!mounted) return;
+      setState(() => _info = 'Password reset link sent. Check your inbox.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(
+        () => _error = e.toString().replaceFirst(RegExp(r'^[A-Za-z]+:\s*'), ''),
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -151,129 +179,163 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        l10n.signInTitle,
+                        _isSignUp ? 'Create account' : l10n.signInTitle,
                         style: TijoriText.headline(context),
                       ),
                       const SizedBox(height: TijoriSpacing.sm),
                       Text(
                         cloudConfigured
-                            ? 'Enter your email to get a one-time sign-in code. Your shop data stays backed up securely.'
+                            ? (_isSignUp
+                                  ? 'Set up your Tijori account to back up all your stores securely.'
+                                  : 'Sign in with your email and password to sync your shop data.')
                             : (SupabaseConfig.unavailableReason ??
                                   'Cloud keys are not set in this build. Use offline demo mode for local testing.'),
                         style: TijoriText.body(context)
                             .copyWith(color: TijoriColors.muted),
                       ),
                       const SizedBox(height: TijoriSpacing.lg),
+
+                      if (cloudConfigured) ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ChoiceChip(
+                                label: const Center(child: Text('Sign in')),
+                                selected: !_isSignUp,
+                                selectedColor: TijoriColors.primary,
+                                labelStyle: TijoriText.labelMd(context)
+                                    .copyWith(
+                                      color: !_isSignUp
+                                          ? TijoriColors.surface
+                                          : TijoriColors.primary,
+                                    ),
+                                onSelected: _busy
+                                    ? null
+                                    : (_) => setState(() {
+                                        _isSignUp = false;
+                                        _error = null;
+                                        _info = null;
+                                      }),
+                              ),
+                            ),
+                            const SizedBox(width: TijoriSpacing.sm),
+                            Expanded(
+                              child: ChoiceChip(
+                                label: const Center(
+                                  child: Text('Create account'),
+                                ),
+                                selected: _isSignUp,
+                                selectedColor: TijoriColors.primary,
+                                labelStyle: TijoriText.labelMd(context)
+                                    .copyWith(
+                                      color: _isSignUp
+                                          ? TijoriColors.surface
+                                          : TijoriColors.primary,
+                                    ),
+                                onSelected: _busy
+                                    ? null
+                                    : (_) => setState(() {
+                                        _isSignUp = true;
+                                        _error = null;
+                                        _info = null;
+                                      }),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: TijoriSpacing.md),
+                      ],
+
                       Card(
                         child: Padding(
                           padding: const EdgeInsets.all(TijoriSpacing.md),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Text(
-                                'Email address',
-                                style: TijoriText.labelMd(context),
-                              ),
-                              const SizedBox(height: TijoriSpacing.sm),
+                              if (cloudConfigured && _isSignUp) ...[
+                                TextField(
+                                  controller: _nameCtrl,
+                                  textInputAction: TextInputAction.next,
+                                  enabled: !_busy,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Your name (optional)',
+                                    prefixIcon: Icon(
+                                      Icons.person_outline_rounded,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: TijoriSpacing.sm),
+                              ],
                               TextField(
                                 controller: _emailCtrl,
                                 keyboardType: TextInputType.emailAddress,
-                                textInputAction: _otpSent
+                                textInputAction: cloudConfigured
                                     ? TextInputAction.next
                                     : TextInputAction.done,
                                 autocorrect: false,
-                                enabled: !_busy && !_otpSent,
+                                enabled: !_busy,
                                 onChanged: (_) {
                                   if (_error != null) {
                                     setState(() => _error = null);
                                   }
                                 },
-                                onSubmitted: (_) {
-                                  if (cloudConfigured && !_otpSent && !_busy) {
-                                    _sendOtp();
-                                  }
-                                },
                                 decoration: const InputDecoration(
+                                  labelText: 'Email address',
                                   prefixIcon: Icon(Icons.mail_outline_rounded),
                                   hintText: 'owner@yourshop.com',
                                 ),
                               ),
-                              const SizedBox(height: TijoriSpacing.md),
-                              if (cloudConfigured && !_otpSent)
-                                ElevatedButton(
-                                  onPressed: _busy ? null : _sendOtp,
-                                  child: Text(
-                                    _busy ? 'Sending...' : l10n.sendOtp,
-                                  ),
-                                ),
-                              if (cloudConfigured && _otpSent) ...[
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: OutlinedButton(
-                                        onPressed: _busy ? null : _sendOtp,
-                                        child: Text(l10n.resendOtp),
-                                      ),
-                                    ),
-                                    const SizedBox(width: TijoriSpacing.sm),
-                                    TextButton(
-                                      onPressed: _busy
-                                          ? null
-                                          : () => setState(() {
-                                              _otpSent = false;
-                                              _otpCtrl.clear();
-                                              _error = null;
-                                            }),
-                                      child: const Text('Change email'),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: TijoriSpacing.md),
-                                const Divider(
-                                  height: 1,
-                                  color: TijoriColors.hairline,
-                                ),
-                                const SizedBox(height: TijoriSpacing.md),
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      l10n.enterOtp,
-                                      style: TijoriText.labelMd(context),
-                                    ),
-                                    Text(
-                                      'Check inbox',
-                                      style: TijoriText.labelSm(
-                                        context,
-                                      ).copyWith(color: TijoriColors.success),
-                                    ),
-                                  ],
-                                ),
+                              if (cloudConfigured) ...[
                                 const SizedBox(height: TijoriSpacing.sm),
                                 TextField(
-                                  controller: _otpCtrl,
-                                  keyboardType: TextInputType.number,
+                                  controller: _passwordCtrl,
+                                  obscureText: _obscurePassword,
                                   textInputAction: TextInputAction.done,
-                                  maxLength: 8,
-                                  textAlign: TextAlign.center,
+                                  autocorrect: false,
+                                  enableSuggestions: false,
+                                  enabled: !_busy,
                                   onChanged: (_) {
                                     if (_error != null) {
                                       setState(() => _error = null);
                                     }
                                   },
-                                  onSubmitted: (_) {
-                                    if (!_busy) _verifyOtp();
-                                  },
-                                  style: TijoriText.headlineSm(context)
-                                      .copyWith(
-                                        letterSpacing: 6,
-                                        fontFeatures: TijoriText.tabular,
+                                  onSubmitted: (_) => _submit(),
+                                  decoration: InputDecoration(
+                                    labelText: 'Password',
+                                    prefixIcon: const Icon(
+                                      Icons.lock_outline_rounded,
+                                    ),
+                                    helperText: _isSignUp
+                                        ? 'At least 6 characters'
+                                        : null,
+                                    suffixIcon: IconButton(
+                                      icon: Icon(
+                                        _obscurePassword
+                                            ? Icons.visibility_outlined
+                                            : Icons.visibility_off_outlined,
                                       ),
-                                  decoration: const InputDecoration(
-                                    counterText: '',
-                                    hintText: '123456',
+                                      onPressed: () => setState(
+                                        () => _obscurePassword =
+                                            !_obscurePassword,
+                                      ),
+                                    ),
                                   ),
+                                ),
+                                if (!_isSignUp)
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: TextButton(
+                                      onPressed: _busy ? null : _forgotPassword,
+                                      child: const Text('Forgot password?'),
+                                    ),
+                                  ),
+                              ],
+                              if (_info != null) ...[
+                                const SizedBox(height: TijoriSpacing.sm),
+                                Text(
+                                  _info!,
+                                  style: TijoriText.labelMd(context)
+                                      .copyWith(color: TijoriColors.success),
                                 ),
                               ],
                               if (_error != null) ...[
@@ -289,12 +351,16 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         ),
                       ),
                       const SizedBox(height: TijoriSpacing.md),
-                      if (cloudConfigured && _otpSent)
+                      if (cloudConfigured)
                         ElevatedButton.icon(
-                          onPressed: _busy ? null : _verifyOtp,
+                          onPressed: _busy ? null : _submit,
                           iconAlignment: IconAlignment.end,
                           icon: const Icon(Icons.arrow_forward_rounded),
-                          label: Text(l10n.verifyAndContinue),
+                          label: Text(
+                            _busy
+                                ? 'Please wait...'
+                                : (_isSignUp ? 'Create account' : 'Sign in'),
+                          ),
                         ),
                       if (allowOfflineDemo)
                         ElevatedButton.icon(
