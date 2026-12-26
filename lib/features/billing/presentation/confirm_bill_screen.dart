@@ -164,7 +164,10 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
             const SizedBox(height: TijoriSpacing.sm),
             for (final c in customers)
               ListTile(
-                title: Text(c.name, style: TijoriText.titleMd(ctx)),
+                title: Text(
+                  CatalogLocalizer.customerName(l10n, c.name),
+                  style: TijoriText.titleMd(ctx),
+                ),
                 trailing: Text(
                   l10n.dueAmount(formatInr(c.balanceDuePaise)),
                   style: TijoriText.labelMd(ctx)
@@ -419,7 +422,12 @@ class _ConfirmBillScreenState extends ConsumerState<ConfirmBillScreen> {
                           color: TijoriColors.primary,
                         ),
                         title: Text(
-                          draft.customerName ?? l10n.chooseCustomer,
+                          draft.customerName == null
+                              ? l10n.chooseCustomer
+                              : CatalogLocalizer.customerName(
+                                  l10n,
+                                  draft.customerName!,
+                                ),
                           style: TijoriText.titleMd(context),
                         ),
                         subtitle: Text(

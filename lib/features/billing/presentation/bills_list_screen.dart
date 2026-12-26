@@ -171,9 +171,14 @@ class _BillsListScreenState extends ConsumerState<BillsListScreen> {
                 _BillCard(
                   row: row,
                   isReversed: reversedIds.contains(row.bill.id),
-                  customerName: row.bill.customerId == null
+                  customerName:
+                      row.bill.customerId == null ||
+                          customerNames[row.bill.customerId] == null
                       ? null
-                      : customerNames[row.bill.customerId],
+                      : CatalogLocalizer.customerName(
+                          l10n,
+                          customerNames[row.bill.customerId]!,
+                        ),
                   onEdit: () => context.push('/bills/${row.bill.id}'),
                   onDelete: () => _confirmDelete(l10n, row),
                   onViewReceipt: () => context.push('/saved/${row.bill.id}'),

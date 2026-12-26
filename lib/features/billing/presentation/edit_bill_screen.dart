@@ -310,7 +310,9 @@ class _EditBillScreenState extends ConsumerState<EditBillScreen> {
                               for (final c in customers)
                                 DropdownMenuItem(
                                   value: c.id,
-                                  child: Text(c.name),
+                                  child: Text(
+                                    CatalogLocalizer.customerName(l10n, c.name),
+                                  ),
                                 ),
                             ],
                             onChanged: (id) => setState(() => _customerId = id),

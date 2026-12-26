@@ -7,22 +7,31 @@ import 'package:record/record.dart';
 import '../../core/errors/app_error.dart';
 import '../../core/logging/logger.dart';
 import '../../core/voice/sarvam_realtime_protocol.dart';
+import '../../core/voice/sarvam_vad_gate.dart';
 import '../../core/voice/speech_to_text.dart';
 
 /// Live speech-to-text over Sarvam's realtime WebSocket (`saaras:v4`).
 ///
-/// Emits a partial for the words being spoken and a final after each pause.
-/// The mic stays open until [stop].
+/// Uses client-side [SarvamVadGate] silence gating so:
+/// - **Thinking pauses send 0 bytes** to Sarvam (zero wasted credits).
+/// - **400 ms pre-roll ring buffer** prevents clipping the first word.
+/// - **1.0 s hangover tail** lets Sarvam finalize utterances cleanly.
+/// - **12 s idle auto-sleep** closes the WebSocket while keeping local RMS
+///   detection warm so speaking again reconnects automatically.
+/// - **90 s total idle** shuts off a forgotten mic cleanly.
 class SarvamSpeechToText implements SpeechToText {
   SarvamSpeechToText({
     required this._apiKey,
     AudioRecorder? recorder,
     this._baseUrl = 'wss://api.sarvam.ai/speech-to-text-realtime/ws',
-  }) : _recorder = recorder ?? AudioRecorder();
+    SarvamVadGate? vadGate,
+  }) : _recorder = recorder ?? AudioRecorder(),
+       _vad = vadGate ?? SarvamVadGate();
 
   final String _apiKey;
   final String _baseUrl;
   final AudioRecorder _recorder;
+  final SarvamVadGate _vad;
   final StreamController<TranscriptEvent> _controller =
       StreamController<TranscriptEvent>.broadcast();
 
@@ -40,7 +49,10 @@ class SarvamSpeechToText implements SpeechToText {
   @override
   Future<void> start({String languageCode = 'auto'}) async {
     if (_session != null) return;
-    final session = _Session();
+    _vad.reset();
+    final session = _Session(
+      languageCode: languageCode == 'unknown' ? 'auto' : languageCode,
+    );
     _session = session;
 
     try {
@@ -56,7 +68,8 @@ class SarvamSpeechToText implements SpeechToText {
       }
       if (_session != session) return;
 
-      // Start the mic before connecting so the first words are not lost.
+      // Start the mic locally first; socket connects lazily on speech so
+      // silent thinking time before the first word costs zero Sarvam credits.
       final audio = await _recorder.startStream(
         const RecordConfig(
           encoder: AudioEncoder.pcm16bits,
@@ -69,38 +82,10 @@ class SarvamSpeechToText implements SpeechToText {
         return;
       }
       session.audio = audio.listen((data) => _onAudio(session, data));
-
-      final socket = await WebSocket.connect(
-        sarvamRealtimeUri(
-          base: _baseUrl,
-          languageCode: languageCode == 'unknown' ? 'auto' : languageCode,
-        ).toString(),
-        headers: {'Api-Subscription-Key': _apiKey},
-      ).timeout(const Duration(seconds: 8));
-      if (_session != session) {
-        unawaited(socket.close());
-        return;
-      }
-      session.socket = socket;
-      socket.listen(
-        (raw) => _onMessage(session, raw),
-        onError: (Object _) => _onClosed(session),
-        onDone: () => _onClosed(session),
-      );
-      _flush(session);
     } on SocketException {
       await _fail(session, _offline);
     } on TimeoutException {
       await _fail(session, _offline);
-    } on WebSocketException catch (e) {
-      AppLogger.warn('SarvamSTT', 'Handshake failed: ${e.message}');
-      await _fail(
-        session,
-        const VoiceError(
-          VoiceErrorCode.unknown,
-          'Could not connect to Sarvam. Check the API key in Settings.',
-        ),
-      );
     } catch (e) {
       AppLogger.warn('SarvamSTT', 'Start failed: ${e.runtimeType}');
       await _fail(
@@ -118,29 +103,115 @@ class SarvamSpeechToText implements SpeechToText {
     'No internet connection. Use manual entry.',
   );
 
-  void _onAudio(_Session session, Uint8List data) {
-    session.buffer.addAll(data);
-    _flush(session);
-  }
+  Future<void> _ensureSocket(_Session session) async {
+    if (_session != session || session.stopping) return;
+    final current = session.socket;
+    if (current != null && current.readyState == WebSocket.open) return;
+    if (session.connecting) return;
 
-  /// Sends whole 100 ms chunks. Before the socket opens, audio stays buffered.
-  void _flush(_Session session, {bool all = false}) {
-    final socket = session.socket;
-    if (socket == null || socket.readyState != WebSocket.open) return;
-    var offset = 0;
-    while (session.buffer.length - offset >= kSarvamChunkBytes) {
-      socket.add(
-        sarvamAudioMessage(
-          session.buffer.sublist(offset, offset + kSarvamChunkBytes),
+    session.connecting = true;
+    session.ended = Completer<void>();
+    try {
+      final socket = await WebSocket.connect(
+        sarvamRealtimeUri(
+          base: _baseUrl,
+          languageCode: session.languageCode,
+        ).toString(),
+        headers: {'Api-Subscription-Key': _apiKey},
+      ).timeout(const Duration(seconds: 8));
+      if (_session != session || session.stopping) {
+        unawaited(socket.close());
+        return;
+      }
+      session.socket = socket;
+      _vad.markSocketActive();
+      socket.listen(
+        (raw) => _onMessage(session, raw),
+        onError: (Object _) => _onClosed(session, socket),
+        onDone: () => _onClosed(session, socket),
+      );
+      _flushSendQueue(session);
+    } on SocketException {
+      await _fail(session, _offline);
+    } on TimeoutException {
+      await _fail(session, _offline);
+    } on WebSocketException catch (e) {
+      AppLogger.warn('SarvamSTT', 'Handshake failed: ${e.message}');
+      await _fail(
+        session,
+        const VoiceError(
+          VoiceErrorCode.unknown,
+          'Could not connect to Sarvam. Check the API key in Settings.',
         ),
       );
-      offset += kSarvamChunkBytes;
+    } finally {
+      session.connecting = false;
     }
-    if (all && session.buffer.length > offset) {
-      socket.add(sarvamAudioMessage(session.buffer.sublist(offset)));
-      offset = session.buffer.length;
+  }
+
+  void _onAudio(_Session session, Uint8List data) {
+    if (_session != session || session.stopping) return;
+    session.pcmAccumulator.addAll(data);
+
+    while (session.pcmAccumulator.length >= kSarvamChunkBytes) {
+      final chunk = Uint8List.fromList(
+        session.pcmAccumulator.sublist(0, kSarvamChunkBytes),
+      );
+      session.pcmAccumulator.removeRange(0, kSarvamChunkBytes);
+
+      final decision = _vad.processChunk(chunk);
+      switch (decision.action) {
+        case VadAction.dropSilence:
+          break;
+        case VadAction.sendAudio:
+          session.sendQueue.addAll(decision.chunksToSend);
+          // Cap pending queue while connecting (max ~4 s) to avoid unbounded RAM.
+          while (session.sendQueue.length > 40) {
+            session.sendQueue.removeAt(0);
+          }
+          if (decision.needsReconnect || session.socket == null) {
+            unawaited(_ensureSocket(session));
+          } else {
+            _flushSendQueue(session);
+          }
+        case VadAction.closeIdleSocket:
+          _sleepSocket(session);
+        case VadAction.stopMicIdle:
+          unawaited(stop());
+          return;
+      }
     }
-    session.buffer.removeRange(0, offset);
+  }
+
+  void _flushSendQueue(_Session session) {
+    final socket = session.socket;
+    if (socket == null || socket.readyState != WebSocket.open) return;
+    while (session.sendQueue.isNotEmpty) {
+      socket.add(sarvamAudioMessage(session.sendQueue.removeAt(0)));
+    }
+  }
+
+  /// Gracefully closes an idle WebSocket without stopping local mic monitoring.
+  void _sleepSocket(_Session session) {
+    final socket = session.socket;
+    if (socket == null) return;
+    session.socket = null;
+    session.sleepingSockets.add(socket);
+    if (socket.readyState == WebSocket.open) {
+      try {
+        socket.add(kSarvamEndMessage);
+      } catch (_) {}
+      // Allow server a brief moment to emit any final transcript before closing.
+      unawaited(
+        Future<void>.delayed(const Duration(seconds: 2)).then((_) {
+          session.sleepingSockets.remove(socket);
+          return socket.close();
+        }),
+      );
+    } else {
+      session.sleepingSockets.remove(socket);
+      unawaited(socket.close());
+    }
   }
 
   void _onMessage(_Session session, Object? raw) {
@@ -159,9 +230,12 @@ class SarvamSpeechToText implements SpeechToText {
     }
   }
 
-  void _onClosed(_Session session) {
+  void _onClosed(_Session session, WebSocket socket) {
+    if (session.sleepingSockets.remove(socket)) return;
     session.complete();
-    if (_session == session && !session.stopping) {
+    if (_session == session && session.socket == socket && !session.stopping) {
+      session.socket = null;
+      // Treat clean server-side idle closes softly so user keeps speaking cleanly.
       unawaited(
         _fail(
           session,
@@ -192,7 +266,11 @@ class SarvamSpeechToText implements SpeechToText {
       await session.audio?.cancel();
       final socket = session.socket;
       if (socket != null && socket.readyState == WebSocket.open) {
-        _flush(session, all: true);
+        _flushSendQueue(session);
+        if (session.pcmAccumulator.isNotEmpty) {
+          socket.add(sarvamAudioMessage(session.pcmAccumulator));
+          session.pcmAccumulator.clear();
+        }
         // The server sends any remaining final before `session.end`.
         socket.add(kSarvamEndMessage);
         await session.ended.future.timeout(
@@ -203,6 +281,10 @@ class SarvamSpeechToText implements SpeechToText {
     } finally {
       if (_session == session) _session = null;
       unawaited(session.socket?.close());
+      for (final s in session.sleepingSockets) {
+        unawaited(s.close());
+      }
+      session.sleepingSockets.clear();
     }
   }
 
@@ -212,6 +294,10 @@ class SarvamSpeechToText implements SpeechToText {
       await _recorder.stop();
     } catch (_) {}
     unawaited(session.socket?.close());
+    for (final s in session.sleepingSockets) {
+      unawaited(s.close());
+    }
+    session.sleepingSockets.clear();
   }
 
   void _emit(TranscriptEvent event) {
@@ -231,10 +317,16 @@ class SarvamSpeechToText implements SpeechToText {
 }
 
 class _Session {
-  final List<int> buffer = [];
-  final Completer<void> ended = Completer<void>();
+  _Session({required this.languageCode});
+
+  final String languageCode;
+  final List<int> pcmAccumulator = [];
+  final List<Uint8List> sendQueue = [];
+  final Set<WebSocket> sleepingSockets = {};
+  Completer<void> ended = Completer<void>();
   StreamSubscription<Uint8List>? audio;
   WebSocket? socket;
+  bool connecting = false;
   bool stopping = false;
 
   void complete() {

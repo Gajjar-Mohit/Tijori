@@ -132,7 +132,7 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
             title: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(customer.name),
+                Text(CatalogLocalizer.customerName(l10n, customer.name)),
                 Text(l10n.customerLedger, style: TijoriText.labelSm(context)),
               ],
             ),
@@ -289,9 +289,11 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                                 color: TijoriColors.hairline,
                               ),
                             BillRow(
-                              title:
-                                  entries[i].note ??
-                                  entries[i].entryType.toUpperCase(),
+                              title: CatalogLocalizer.khataNote(
+                                l10n,
+                                entries[i].note,
+                                entries[i].entryType,
+                              ),
                               subtitle: DateFormat.MMMd().add_jm().format(
                                 entries[i].createdAt,
                               ),
