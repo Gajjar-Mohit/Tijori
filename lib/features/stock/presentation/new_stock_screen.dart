@@ -211,6 +211,39 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
     });
   }
 
+  /// Approves every active row that already has a valid quantity and is not
+  /// compound. Rows missing quantity or needing split stay flagged so nothing
+  /// invalid is ever saved silently.
+  void _confirmAll() {
+    var approved = 0;
+    var remaining = 0;
+    setState(() {
+      for (final row in _rows) {
+        if (row.skipped) continue;
+        if (!row.looksCompound && row.baseQuantity != null) {
+          if (!row.confirmed) approved++;
+          row
+            ..confirmed = true
+            ..assumedUnit = false;
+        } else if (row.problem != null) {
+          remaining++;
+        }
+      }
+    });
+    if (!mounted) return;
+    final message = remaining == 0
+        ? 'Approved $approved item${approved == 1 ? '' : 's'}. Ready to add to stock.'
+        : 'Approved $approved item${approved == 1 ? '' : 's'}. $remaining still need quantity or splitting.';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: remaining == 0
+            ? TijoriColors.success
+            : TijoriColors.primary,
+      ),
+    );
+  }
+
   Future<void> _edit(int index) async {
     final row = _rows[index];
     await showModalBottomSheet<void>(
@@ -479,6 +512,11 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
     final l10n = AppLocalizations.of(context)!;
     final active = _rows.where((r) => !r.skipped).toList();
     final waiting = active.where((r) => r.problem != null).length;
+    final confirmable = active
+        .where(
+          (r) => !r.confirmed && !r.looksCompound && r.baseQuantity != null,
+        )
+        .length;
     final total = active.fold(0, (s, r) => s + r.totalPaise);
     final billTotal = _document?.totalPaise;
     final diff = billTotal == null ? 0 : billTotal - total;
@@ -547,10 +585,22 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
                 decoration: const InputDecoration(labelText: 'Supplier'),
               ),
               const SizedBox(height: TijoriSpacing.sm),
-              Text(
-                '${_rows.length} items read · $waiting need attention · '
-                '${formatInr(total)}',
-                style: TijoriText.labelMd(context),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${_rows.length} items read · $waiting need attention · '
+                      '${formatInr(total)}',
+                      style: TijoriText.labelMd(context),
+                    ),
+                  ),
+                  if (confirmable > 0)
+                    TextButton.icon(
+                      onPressed: _busy ? null : _confirmAll,
+                      icon: const Icon(Icons.done_all_rounded, size: 18),
+                      label: Text('Confirm all ($confirmable)'),
+                    ),
+                ],
               ),
               if (billTotal != null && diff.abs() > 100)
                 Text(
