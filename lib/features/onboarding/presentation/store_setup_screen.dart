@@ -86,7 +86,30 @@ class _StoreSetupScreenState extends ConsumerState<StoreSetupScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(l10n.createYourStore),
+            Row(
+              children: [
+                Flexible(child: Text(l10n.createYourStore)),
+                if (stores.isEmpty) ...[
+                  const SizedBox(width: TijoriSpacing.xs),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: TijoriSpacing.sm,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: TijoriColors.warningSurface,
+                      borderRadius: TijoriRadius.fullAll,
+                      border: Border.all(color: TijoriColors.warningBorder),
+                    ),
+                    child: Text(
+                      'Final step',
+                      style: TijoriText.labelSm(context)
+                          .copyWith(color: TijoriColors.primary),
+                    ),
+                  ),
+                ],
+              ],
+            ),
             Text(l10n.addOneOrMoreStores, style: TijoriText.labelSm(context)),
           ],
         ),
@@ -119,32 +142,65 @@ class _StoreSetupScreenState extends ConsumerState<StoreSetupScreen> {
                     const SizedBox(height: TijoriSpacing.md),
                     Text(l10n.storeType, style: TijoriText.labelMd(context)),
                     const SizedBox(height: TijoriSpacing.sm),
-                    Wrap(
-                      spacing: TijoriSpacing.sm,
-                      runSpacing: TijoriSpacing.sm,
+                    GridView.count(
+                      crossAxisCount: 2,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      crossAxisSpacing: TijoriSpacing.sm,
+                      mainAxisSpacing: TijoriSpacing.sm,
+                      childAspectRatio: 2.3,
                       children: [
                         for (final cat in _categories)
-                          ChoiceChip(
-                            avatar: Icon(
-                              cat.$2,
-                              size: 18,
-                              color: _category == cat.$1
-                                  ? TijoriColors.surface
-                                  : TijoriColors.primary,
+                          InkWell(
+                            borderRadius: TijoriRadius.mdAll,
+                            onTap: () => setState(() => _category = cat.$1),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 160),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: TijoriSpacing.sm,
+                                vertical: TijoriSpacing.xs,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _category == cat.$1
+                                    ? TijoriColors.primary
+                                    : TijoriColors.neutral,
+                                borderRadius: TijoriRadius.mdAll,
+                                border: Border.all(
+                                  color: _category == cat.$1
+                                      ? TijoriColors.primary
+                                      : TijoriColors.hairline,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    cat.$2,
+                                    size: 20,
+                                    color: _category == cat.$1
+                                        ? TijoriColors.surface
+                                        : TijoriColors.primary,
+                                  ),
+                                  const SizedBox(width: TijoriSpacing.xs),
+                                  Flexible(
+                                    child: Text(
+                                      CatalogLocalizer.storeCategory(
+                                        l10n,
+                                        cat.$1,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TijoriText.labelMd(context)
+                                          .copyWith(
+                                            color: _category == cat.$1
+                                                ? TijoriColors.surface
+                                                : TijoriColors.primary,
+                                          ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                            label: Text(
-                              CatalogLocalizer.storeCategory(l10n, cat.$1),
-                            ),
-                            selected: _category == cat.$1,
-                            selectedColor: TijoriColors.primary,
-                            backgroundColor: TijoriColors.neutral,
-                            labelStyle: TijoriText.labelMd(context).copyWith(
-                              color: _category == cat.$1
-                                  ? TijoriColors.surface
-                                  : TijoriColors.primary,
-                            ),
-                            onSelected: (_) =>
-                                setState(() => _category = cat.$1),
                           ),
                       ],
                     ),

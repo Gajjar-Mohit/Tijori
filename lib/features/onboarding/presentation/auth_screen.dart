@@ -26,8 +26,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   final _nameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
+  final _confirmPasswordCtrl = TextEditingController();
   bool _isSignUp = false;
   bool _obscurePassword = true;
+  bool _obscureConfirmPassword = true;
   bool _busy = false;
   String? _error;
   String? _info;
@@ -37,11 +39,16 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     _nameCtrl.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
+    _confirmPasswordCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     if (_busy) return;
+    if (_isSignUp && _passwordCtrl.text != _confirmPasswordCtrl.text) {
+      setState(() => _error = 'Passwords do not match.');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -196,52 +203,57 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       const SizedBox(height: TijoriSpacing.lg),
 
                       if (cloudConfigured) ...[
-                        Row(
-                          children: [
-                            Expanded(
-                              child: ChoiceChip(
-                                label: const Center(child: Text('Sign in')),
-                                selected: !_isSignUp,
-                                selectedColor: TijoriColors.primary,
-                                labelStyle: TijoriText.labelMd(context)
-                                    .copyWith(
-                                      color: !_isSignUp
-                                          ? TijoriColors.surface
-                                          : TijoriColors.primary,
+                        Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: TijoriColors.neutral,
+                            borderRadius: TijoriRadius.fullAll,
+                            border: Border.all(color: TijoriColors.hairline),
+                          ),
+                          child: Row(
+                            children: [
+                              for (final tab in const [
+                                (false, 'Sign in'),
+                                (true, 'Create account'),
+                              ])
+                                Expanded(
+                                  child: InkWell(
+                                    borderRadius: TijoriRadius.fullAll,
+                                    onTap: _busy
+                                        ? null
+                                        : () => setState(() {
+                                            _isSignUp = tab.$1;
+                                            _error = null;
+                                            _info = null;
+                                          }),
+                                    child: AnimatedContainer(
+                                      duration: const Duration(
+                                        milliseconds: 180,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 12,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: _isSignUp == tab.$1
+                                            ? TijoriColors.primary
+                                            : Colors.transparent,
+                                        borderRadius: TijoriRadius.fullAll,
+                                      ),
+                                      child: Text(
+                                        tab.$2,
+                                        textAlign: TextAlign.center,
+                                        style: TijoriText.labelMd(context)
+                                            .copyWith(
+                                              color: _isSignUp == tab.$1
+                                                  ? TijoriColors.surface
+                                                  : TijoriColors.primary,
+                                            ),
+                                      ),
                                     ),
-                                onSelected: _busy
-                                    ? null
-                                    : (_) => setState(() {
-                                        _isSignUp = false;
-                                        _error = null;
-                                        _info = null;
-                                      }),
-                              ),
-                            ),
-                            const SizedBox(width: TijoriSpacing.sm),
-                            Expanded(
-                              child: ChoiceChip(
-                                label: const Center(
-                                  child: Text('Create account'),
+                                  ),
                                 ),
-                                selected: _isSignUp,
-                                selectedColor: TijoriColors.primary,
-                                labelStyle: TijoriText.labelMd(context)
-                                    .copyWith(
-                                      color: _isSignUp
-                                          ? TijoriColors.surface
-                                          : TijoriColors.primary,
-                                    ),
-                                onSelected: _busy
-                                    ? null
-                                    : (_) => setState(() {
-                                        _isSignUp = true;
-                                        _error = null;
-                                        _info = null;
-                                      }),
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                         const SizedBox(height: TijoriSpacing.md),
                       ],
@@ -290,7 +302,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                 TextField(
                                   controller: _passwordCtrl,
                                   obscureText: _obscurePassword,
-                                  textInputAction: TextInputAction.done,
+                                  textInputAction: _isSignUp
+                                      ? TextInputAction.next
+                                      : TextInputAction.done,
                                   autocorrect: false,
                                   enableSuggestions: false,
                                   enabled: !_busy,
@@ -299,7 +313,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                       setState(() => _error = null);
                                     }
                                   },
-                                  onSubmitted: (_) => _submit(),
+                                  onSubmitted: (_) {
+                                    if (!_isSignUp) _submit();
+                                  },
                                   decoration: InputDecoration(
                                     labelText: 'Password',
                                     prefixIcon: const Icon(
@@ -321,6 +337,40 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                     ),
                                   ),
                                 ),
+                                if (_isSignUp) ...[
+                                  const SizedBox(height: TijoriSpacing.sm),
+                                  TextField(
+                                    controller: _confirmPasswordCtrl,
+                                    obscureText: _obscureConfirmPassword,
+                                    textInputAction: TextInputAction.done,
+                                    autocorrect: false,
+                                    enableSuggestions: false,
+                                    enabled: !_busy,
+                                    onChanged: (_) {
+                                      if (_error != null) {
+                                        setState(() => _error = null);
+                                      }
+                                    },
+                                    onSubmitted: (_) => _submit(),
+                                    decoration: InputDecoration(
+                                      labelText: 'Confirm password',
+                                      prefixIcon: const Icon(
+                                        Icons.lock_outline_rounded,
+                                      ),
+                                      suffixIcon: IconButton(
+                                        icon: Icon(
+                                          _obscureConfirmPassword
+                                              ? Icons.visibility_outlined
+                                              : Icons.visibility_off_outlined,
+                                        ),
+                                        onPressed: () => setState(
+                                          () => _obscureConfirmPassword =
+                                              !_obscureConfirmPassword,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                                 if (!_isSignUp)
                                   Align(
                                     alignment: Alignment.centerRight,
