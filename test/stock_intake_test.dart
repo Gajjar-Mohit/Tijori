@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -16,6 +17,7 @@ import 'package:tijori/data/database/app_database.dart';
 import 'package:tijori/data/repositories/day_report_repository.dart';
 import 'package:tijori/data/repositories/shop_repository.dart';
 import 'package:tijori/data/sarvam/sarvam_document_reader.dart';
+import 'package:tijori/data/sarvam/sarvam_summary_speaker.dart';
 import 'package:tijori/features/stock/presentation/intake_row.dart';
 
 void main() {
@@ -381,6 +383,127 @@ void main() {
         await repo.setProductSellingPriceIfUnset(p.id, 9900);
         final kept = (await repo.getProducts(storeId: store.id)).single;
         expect(kept.sellingPricePaise, 6500);
+      },
+    );
+
+    test(
+      'guessMapping skips title banners and infers columns from content',
+      () {
+        final bannerCsv = [
+          ['KIRANA STORE OPENING STOCK', ''],
+          ['Item Name', 'Qty', 'Unit', 'Cost Price', 'Selling Price'],
+          ['Rice', '50', 'kg', '45', '60'],
+          ['Sugar', '20', 'kg', '40', '48'],
+        ];
+        final m = guessMapping(bannerCsv)!;
+        expect(m.headerRow, 1);
+        expect(m.name, 0);
+        expect(m.quantity, 1);
+        expect(m.unit, 2);
+        expect(m.rate, 3);
+        expect(m.sellingPrice, 4);
+        final doc = documentFromTable(bannerCsv, m);
+        expect(doc.lines.first.sellingPricePaise, 6000);
+        expect(doc.lines.first.ratePaise, 4500);
+
+        // No familiar header words at all — infer via cell types & qty × rate = amt
+        final unlabeled = [
+          ['S.No', 'Col A', 'Col B', 'Col C', 'Col D'],
+          ['1', 'Poha', '5', '60', '300'],
+          ['2', 'Rava', '10', '40', '400'],
+          ['3', 'Sugar', '2', '45', '90'],
+        ];
+        final inferred = guessMapping(unlabeled)!;
+        expect(inferred.name, 1);
+        expect(inferred.quantity, 2);
+        expect(inferred.rate, 3);
+        expect(inferred.amount, 4);
+      },
+    );
+
+    test(
+      'product can be saved without selling price and filled later',
+      () async {
+        final store = await repo.createStore(
+          name: 'Shop',
+          category: 'kirana',
+          seedStarterItems: false,
+        );
+        final p = await repo.upsertProduct(
+          storeId: store.id,
+          name: 'Poha',
+          unit: MeasureUnit.weight,
+          sellingPricePaise: 0,
+        );
+        expect(p.sellingPricePaise, 0);
+        await repo.setProductSellingPriceIfUnset(p.id, 6500);
+        final updated = (await repo.getProducts(storeId: store.id)).single;
+        expect(updated.sellingPricePaise, 6500);
+        // Must not overwrite an already-set price.
+        await repo.setProductSellingPriceIfUnset(p.id, 9900);
+        final kept = (await repo.getProducts(storeId: store.id)).single;
+        expect(kept.sellingPricePaise, 6500);
+      },
+    );
+
+    test(
+      'summary audio caches persistently and refreshes on data change',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp(
+          'tijori_tts_test',
+        );
+        addTearDown(() => tempDir.delete(recursive: true));
+        var calls = 0;
+        final client = MockClient((req) async {
+          calls++;
+          return http.Response(
+            jsonEncode({
+              'audios': [
+                base64Encode([1, 2, 3, calls]),
+              ],
+            }),
+            200,
+          );
+        });
+        final speaker = SarvamSummarySpeaker(
+          apiKey: 'test-key',
+          client: client,
+          cacheDirectoryProvider: () async => tempDir,
+        );
+        try {
+          final r1 = await speaker.prepareAudio(
+            'Namaste!',
+            languageCode: 'en-IN',
+            cacheScope: 'store-1',
+            dataVersion: '2026-12-26|v1',
+          );
+          expect(r1.fromCache, isFalse);
+          expect(calls, 1);
+
+          // Same store + date + dataVersion -> instant cache hit, 0 API calls.
+          final r2 = await speaker.prepareAudio(
+            'Namaste!',
+            languageCode: 'en-IN',
+            cacheScope: 'store-1',
+            dataVersion: '2026-12-26|v1',
+          );
+          expect(r2.fromCache, isTrue);
+          expect(calls, 1);
+
+          // Data changed -> regenerates once and cleans up stale cache file.
+          final r3 = await speaker.prepareAudio(
+            'Namaste! Updated.',
+            languageCode: 'en-IN',
+            cacheScope: 'store-1',
+            dataVersion: '2026-12-26|v2',
+          );
+          expect(r3.fromCache, isFalse);
+          expect(calls, 2);
+          final files = tempDir.listSync().whereType<File>().toList();
+          expect(files.length, 1);
+        } finally {
+          speaker.dispose();
+        }
       },
     );
 

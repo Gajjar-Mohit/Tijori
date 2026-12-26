@@ -85,6 +85,8 @@ Future<void> showSpokenSummary(BuildContext context, WidgetRef ref) async {
     builder: (_) => _SummarySheet(
       script: script,
       languageCode: summaryTtsLanguage(language),
+      cacheScope: report.storeId,
+      dataVersion: '${report.dayKey}|${report.dataVersion}',
       speaker: speaker,
     ),
   );
@@ -95,11 +97,15 @@ class _SummarySheet extends StatefulWidget {
   const _SummarySheet({
     required this.script,
     required this.languageCode,
+    required this.cacheScope,
+    required this.dataVersion,
     required this.speaker,
   });
 
   final String script;
   final String languageCode;
+  final String cacheScope;
+  final String dataVersion;
   final SarvamSummarySpeaker? speaker;
 
   @override
@@ -108,93 +114,167 @@ class _SummarySheet extends StatefulWidget {
 
 class _SummarySheetState extends State<_SummarySheet> {
   bool _loading = false;
+  bool _playing = false;
+  bool _fromCache = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     _error = widget.speaker == null
-        ? 'Add your Sarvam key in Settings to hear this.'
+        ? "Add your Sarvam key in Settings to hear today's summary."
         : null;
-    if (widget.speaker != null) _play();
+    if (widget.speaker != null) _start();
   }
 
-  Future<void> _play() async {
+  Future<void> _start() async {
+    final speaker = widget.speaker;
+    if (speaker == null) return;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      await widget.speaker!.play(
+      final cached = await speaker.play(
         widget.script,
         languageCode: widget.languageCode,
+        cacheScope: widget.cacheScope,
+        dataVersion: widget.dataVersion,
+        onComplete: () {
+          if (mounted) setState(() => _playing = false);
+        },
       );
+      if (mounted) {
+        setState(() {
+          _playing = true;
+          _fromCache = cached;
+        });
+      }
     } catch (_) {
-      _error = 'Could not play audio. Check your internet and Sarvam key.';
+      if (mounted) {
+        setState(() {
+          _playing = false;
+          _error = 'Could not play audio. Check your internet and Sarvam key.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
     }
-    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _stop() async {
+    await widget.speaker?.stop();
+    if (mounted) setState(() => _playing = false);
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final statusText = _error != null
+        ? _error!
+        : _loading
+        ? 'Preparing audio…'
+        : _playing
+        ? (_fromCache ? 'Playing saved summary' : 'Playing…')
+        : (_fromCache ? 'Saved on phone · Ready to replay' : 'Ready to play');
+
     return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.75,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          TijoriSpacing.md,
+          TijoriSpacing.xs,
+          TijoriSpacing.md,
+          TijoriSpacing.lg,
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(TijoriSpacing.md),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(l10n.todaysSummary, style: TijoriText.titleMd(context)),
-              const SizedBox(height: TijoriSpacing.sm),
-              Flexible(
-                child: SingleChildScrollView(child: Text(widget.script)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Text(l10n.todaysSummary, style: TijoriText.headlineSm(context)),
+            const SizedBox(height: TijoriSpacing.lg),
+            Container(
+              width: 88,
+              height: 88,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: _playing
+                    ? TijoriColors.secondarySoft
+                    : TijoriColors.neutral,
+                border: Border.all(
+                  color: _playing
+                      ? TijoriColors.secondary
+                      : TijoriColors.border,
+                  width: _playing ? 2.5 : 1.5,
+                ),
               ),
-              if (_error != null) ...[
-                const SizedBox(height: TijoriSpacing.sm),
-                Text(_error!, style: TijoriText.labelMd(context)),
-              ],
-              const SizedBox(height: TijoriSpacing.sm),
-              Row(
-                children: [
-                  if (widget.speaker != null) ...[
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: _loading ? null : _play,
-                        icon: const Icon(Icons.volume_up_rounded),
-                        label: Text(_loading ? '...' : l10n.listen),
-                      ),
+              child: _loading
+                  ? const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    )
+                  : Icon(
+                      _playing
+                          ? Icons.graphic_eq_rounded
+                          : Icons.volume_up_rounded,
+                      size: 40,
+                      color: _playing
+                          ? TijoriColors.secondary
+                          : TijoriColors.primary,
                     ),
-                    const SizedBox(width: TijoriSpacing.sm),
-                    IconButton.outlined(
-                      tooltip: l10n.stop,
-                      onPressed: widget.speaker!.stop,
-                      icon: const Icon(Icons.stop_rounded),
+            ),
+            const SizedBox(height: TijoriSpacing.md),
+            Text(
+              statusText,
+              textAlign: TextAlign.center,
+              style: TijoriText.labelMd(context).copyWith(
+                color: _error != null
+                    ? TijoriColors.danger
+                    : TijoriColors.muted,
+              ),
+            ),
+            const SizedBox(height: TijoriSpacing.lg),
+            Row(
+              children: [
+                if (widget.speaker != null) ...[
+                  Expanded(
+                    child: SizedBox(
+                      height: TijoriSpacing.minTouch,
+                      child: _playing
+                          ? OutlinedButton.icon(
+                              onPressed: _stop,
+                              icon: const Icon(Icons.stop_rounded),
+                              label: Text(l10n.stop),
+                            )
+                          : ElevatedButton.icon(
+                              onPressed: _loading ? null : _start,
+                              icon: const Icon(Icons.play_arrow_rounded),
+                              label: Text(l10n.listen),
+                            ),
                     ),
-                    const SizedBox(width: TijoriSpacing.xs),
-                  ] else
-                    const Spacer(),
-                  IconButton.filled(
+                  ),
+                  const SizedBox(width: TijoriSpacing.sm),
+                ] else
+                  const Spacer(),
+                SizedBox(
+                  width: TijoriSpacing.minTouch,
+                  height: TijoriSpacing.minTouch,
+                  child: IconButton.filled(
                     tooltip: l10n.speakToCreateBill,
                     style: IconButton.styleFrom(
                       backgroundColor: TijoriColors.primary,
                       foregroundColor: TijoriColors.surface,
                     ),
                     onPressed: () {
-                      widget.speaker?.stop();
+                      _stop();
                       Navigator.pop(context);
                       context.push('/listening');
                     },
                     icon: const Icon(Icons.mic_rounded),
                   ),
-                ],
-              ),
-            ],
-          ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );

@@ -1,3 +1,5 @@
+import 'package:drift/drift.dart';
+
 import '../../core/hisaab/day_report.dart';
 import '../../core/units/units.dart';
 import '../database/app_database.dart';
@@ -98,11 +100,39 @@ Future<DayReport> loadDayReport(
       .where((b) => (b.notes ?? '').startsWith('Edited '))
       .length;
 
-  List<NamedAmount> amounts(Map<String, int> map) =>
-      [
-        for (final e in map.entries)
-          if (e.value != 0) NamedAmount(e.key, e.value),
-      ]..sort((a, b) => b.paise.compareTo(a.paise));
+  List<NamedAmount> amounts(Map<String, int> map) => [
+    for (final e in map.entries)
+      if (e.value != 0) NamedAmount(e.key, e.value),
+  ]..sort((a, b) => b.paise.compareTo(a.paise));
+
+  final dayKey =
+      '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
+
+  // Watermark across every store table so ANY create/edit/delete invalidates
+  // the cached audio summary, while unchanged data replays free from disk.
+  final versionParts = <String>[];
+  for (final table in const [
+    'bills',
+    'bill_items',
+    'stock_entries',
+    'stock_entry_items',
+    'stock_movements',
+    'khata_entries',
+    'expenses',
+    'products',
+    'customers',
+  ]) {
+    final row = await db
+        .customSelect(
+          'SELECT COUNT(*) AS cnt, COALESCE(MAX(updated_at), 0) AS max_u '
+          'FROM $table WHERE store_id = ?',
+          variables: [Variable.withString(storeId)],
+        )
+        .getSingle();
+    versionParts.add(
+      '$table:${row.read<int>('cnt')}:${row.read<int>('max_u')}',
+    );
+  }
 
   return DayReport(
     totalSalesPaise: hisaab.totalSalesPaise,
@@ -126,9 +156,7 @@ Future<DayReport> loadDayReport(
             MeasureUnit.fromKey(productById[e.key]!.unitKey),
           ),
     ],
-    expenses: [
-      for (final e in expenses) NamedAmount(e.title, e.amountPaise),
-    ],
+    expenses: [for (final e in expenses) NamedAmount(e.title, e.amountPaise)],
     newProducts: [
       for (final p in products)
         if (p.deletedAt == null && today(p.createdAt)) p.name,
@@ -140,5 +168,8 @@ Future<DayReport> loadDayReport(
     lowStock: [for (final p in hisaab.lowStockProducts) p.name],
     profitPaise: hisaab.estimatedProfitPaise,
     profitIsEstimate: hisaab.isProfitEstimate,
+    storeId: storeId,
+    dayKey: dayKey,
+    dataVersion: versionParts.join('|'),
   );
 }
