@@ -7,8 +7,8 @@ import '../../../app/theme.dart';
 import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/money/money.dart';
 import '../../../core/units/units.dart';
-import '../../../core/voice/voice_providers.dart';
 import '../../../l10n/app_localizations.dart';
+import 'spoken_summary_sheet.dart';
 import '../../../shared/widgets/bill_row.dart';
 
 /// Hisaab screen matching Stitch "Hisaab — Today's summary".
@@ -28,19 +28,7 @@ class HisaabScreen extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.only(right: TijoriSpacing.md),
             child: OutlinedButton.icon(
-              onPressed: () async {
-                final h = hisaabAsync.value;
-                if (h == null) return;
-                final tts = ref.read(textToSpeechProvider);
-                final text =
-                    '${l10n.totalSales} ${formatInr(h.totalSalesPaise)}. ${l10n.cash} ${formatInr(h.cashPaise)}, ${l10n.upi} ${formatInr(h.upiPaise)}, ${l10n.udhaar} ${formatInr(h.udhaarPaise)}. ${l10n.expenses} ${formatInr(h.expensesPaise)}.';
-                await tts.speak(text);
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('${l10n.demo}: $text')),
-                  );
-                }
-              },
+              onPressed: () => showSpokenSummary(context, ref),
               icon: const Icon(Icons.volume_up_rounded, size: 18),
               label: Text(l10n.listen),
             ),

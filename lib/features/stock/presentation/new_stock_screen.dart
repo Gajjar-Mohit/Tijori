@@ -1,21 +1,31 @@
+import 'package:crypto/crypto.dart';
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
-import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/money/money.dart';
+import '../../../core/stock/scanned_document.dart';
+import '../../../core/stock/table_import.dart';
 import '../../../core/units/units.dart';
-import '../../../core/voice/voice_command.dart';
-import '../../../core/voice/voice_providers.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/repositories/shop_repository.dart';
+import '../../../data/sarvam/sarvam_document_reader.dart';
+import '../../../data/sarvam/sarvam_key_storage.dart';
 import '../../../l10n/app_localizations.dart';
-import '../../../shared/widgets/demo_badge.dart';
+import 'column_picker.dart';
+import 'intake_row.dart';
+import 'intake_row_editor.dart';
 
-/// New Stock — Supplier Bill screen matching Stitch "New Stock — Supplier Bill".
+const _maxFileBytes = 10 * 1024 * 1024;
+
+/// Adds incoming stock from a photo, handwritten list or file. Nothing is
+/// saved until the shopkeeper has reviewed every row.
 class NewStockScreen extends ConsumerStatefulWidget {
   const NewStockScreen({super.key});
 
@@ -23,364 +33,401 @@ class NewStockScreen extends ConsumerStatefulWidget {
   ConsumerState<NewStockScreen> createState() => _NewStockScreenState();
 }
 
-class _EditableStockRow {
-  _EditableStockRow({
-    required this.product,
-    required this.baseQuantity,
-    required this.unitCostPaise,
-  });
-
-  final Product product;
-  int baseQuantity;
-  int unitCostPaise;
-
-  MeasureUnit get unit => MeasureUnit.fromKey(product.unitKey);
-  int get lineTotalPaise => calculateLinePaise(
-    baseQuantity: baseQuantity,
-    ratePaise: unitCostPaise,
-    unit: unit,
-  );
-}
-
 class _NewStockScreenState extends ConsumerState<NewStockScreen> {
-  final Uuid _uuid = const Uuid();
-  late String _idempotencyKey;
-  String _supplierName = 'Shreeji Wholesale';
-  String _billRef = 'Bill #418';
-  List<_EditableStockRow> _rows = [];
-  bool _loading = false;
-  bool _saving = false;
-  bool _isDemoScan = true;
+  final _supplier = TextEditingController();
+  List<IntakeRow> _rows = [];
+  List<Product> _catalog = [];
+  ScannedDocument? _document;
+  String _importKey = '';
+  bool _busy = false;
+  bool _alreadySaved = false;
   String? _error;
 
   @override
-  void initState() {
-    super.initState();
-    _idempotencyKey = _uuid.v4();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scanSupplierBill());
+  void dispose() {
+    _supplier.dispose();
+    super.dispose();
   }
 
-  Future<void> _scanSupplierBill() async {
+  Future<void> _takePhoto(ImageSource source) async {
+    final image = await ImagePicker().pickImage(
+      source: source,
+      maxWidth: 2200,
+      maxHeight: 2200,
+      imageQuality: 85,
+    );
+    if (image == null) return;
+    await _read(image.name, await image.readAsBytes());
+  }
+
+  Future<void> _pickFile() async {
+    const group = XTypeGroup(
+      label: 'Bills and lists',
+      extensions: ['pdf', 'docx', 'xlsx', 'csv', 'jpg', 'jpeg', 'png'],
+      mimeTypes: [
+        'application/pdf',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/vnd.ms-excel',
+        'text/csv',
+        'text/comma-separated-values',
+        'image/jpeg',
+        'image/png',
+      ],
+      uniformTypeIdentifiers: ['public.data'],
+    );
+    final file = await openFile(acceptedTypeGroups: [group]);
+    if (file == null) return;
+    if (await file.length() > _maxFileBytes) {
+      setState(() => _error = 'File is larger than 10 MB.');
+      return;
+    }
+    await _read(file.name, await file.readAsBytes());
+  }
+
+  Future<void> _read(String filename, Uint8List bytes) async {
+    if (!mounted) return;
     setState(() {
-      _loading = true;
+      _busy = true;
       _error = null;
     });
     try {
-      final reader = ref.read(billPhotoReaderProvider);
-      final repo = ref.read(shopRepositoryProvider);
-      final catalog = await repo.getProducts();
-      final draft = await reader.readSupplierBill();
-
-      final matched = <_EditableStockRow>[];
-      for (final ParsedStockRow r in draft.rows) {
-        final found = matchByName<Product>(
-          query: r.rawName,
-          items: catalog,
-          termsOf: (p) => [p.name, ...p.aliases.split(',')],
-        );
-        if (found.isNotEmpty) {
-          matched.add(
-            _EditableStockRow(
-              product: found.first,
-              baseQuantity: r.baseQuantity,
-              unitCostPaise: r.unitCostPaise,
-            ),
+      final extension = filename.split('.').last.toLowerCase();
+      final ScannedDocument? document;
+      if (extension == 'csv' || extension == 'xlsx') {
+        final table = extension == 'csv' ? parseCsv(bytes) : parseXlsx(bytes);
+        if (table.isEmpty) {
+          throw const TableImportException('This file is empty.');
+        }
+        var mapping = guessMapping(table);
+        if (mapping == null) {
+          if (!mounted) return;
+          mapping = await pickColumns(context, table);
+        }
+        document = mapping == null ? null : documentFromTable(table, mapping);
+      } else if (const {'pdf', 'docx', 'jpg', 'jpeg', 'png'}
+          .contains(extension)) {
+        final key = ref.read(sarvamApiKeyProvider);
+        if (key == null || key.isEmpty) {
+          throw const DocumentReadException(
+            'Add your Sarvam key in Settings to read photos and documents.',
           );
         }
+        final reader = SarvamDocumentReader(apiKey: key);
+        try {
+          document = await reader.read(bytes: bytes, filename: filename);
+        } finally {
+          reader.dispose();
+        }
+      } else {
+        throw const DocumentReadException(
+          'Unsupported file. Use a photo, PDF, Word, .xlsx or CSV.',
+        );
       }
+      if (document == null) return;
+      if (document.lines.isEmpty) {
+        throw const DocumentReadException('No items were found.');
+      }
+
+      final repo = ref.read(shopRepositoryProvider);
+      final settings = await repo.getSettings();
+      final storeId =
+          settings?.activeStoreId ?? (await repo.getStores()).first.id;
+      final catalog = await repo.getProducts(storeId: storeId);
+      final hash = sha256.convert(bytes).toString().substring(0, 24);
+      final saved = await repo.wasStockImported(
+        storeId: storeId,
+        keyPrefix: 'doc-$hash',
+        supplierName: document.supplierName,
+        billRef: document.billRef,
+      );
       if (!mounted) return;
       setState(() {
-        _supplierName = draft.supplierName;
-        _billRef = draft.billRef;
-        _isDemoScan = draft.isDemo;
-        _rows = matched;
+        _document = document;
+        _catalog = catalog;
+        _rows = [for (final l in document!.lines) IntakeRow.from(l, catalog)];
+        _supplier.text = document.supplierName ?? '';
+        _importKey = 'doc-$hash-${const Uuid().v4()}';
+        _alreadySaved = saved;
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(
-        () => _error = AppLocalizations.of(context)!.couldNotReadBillPhoto,
+        () => _error = e is DocumentReadException || e is TableImportException
+            ? e.toString()
+            : 'Could not read this file.',
       );
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _editRow(AppLocalizations l10n, _EditableStockRow row) async {
-    final qtyCtrl = TextEditingController(
-      text: formatQuantity(row.baseQuantity, row.unit),
-    );
-    final costCtrl = TextEditingController(
-      text: (row.unitCostPaise / 100).toStringAsFixed(
-        row.unitCostPaise % 100 == 0 ? 0 : 2,
-      ),
-    );
-    await showDialog<void>(
+  Future<void> _edit(IntakeRow row) async {
+    await showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          l10n.editItemTitle(
-            CatalogLocalizer.productName(l10n, row.product.name),
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => IntakeRowEditor(row: row, catalog: _catalog),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<bool> _confirmDuplicate() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Already added?'),
+          content: const Text(
+            'This file or bill number was saved before. Saving again will add '
+            'the stock twice.',
           ),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: qtyCtrl,
-              decoration: InputDecoration(
-                labelText: '${l10n.unit} (${row.unit.rateLabel})',
-              ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
             ),
-            const SizedBox(height: TijoriSpacing.sm),
-            TextField(
-              controller: costCtrl,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: InputDecoration(
-                labelText: l10n.costPricePerUnit(row.unit.rateLabel),
-              ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Add again'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              setState(() => _rows.remove(row));
-              Navigator.pop(ctx);
-            },
-            style: TextButton.styleFrom(foregroundColor: TijoriColors.danger),
-            child: Text(l10n.remove),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final q = parseQuantityToBase(qtyCtrl.text, row.unit);
-              final c = parseRupeesToPaise(costCtrl.text);
-              if (q != null && q > 0 && c != null && c > 0) {
-                setState(() {
-                  row.baseQuantity = q;
-                  row.unitCostPaise = c;
-                });
-              }
-              Navigator.pop(ctx);
-            },
-            child: Text(l10n.update),
-          ),
-        ],
-      ),
-    );
-    qtyCtrl.dispose();
-    costCtrl.dispose();
-  }
+      ) ??
+      false;
 
-  Future<void> _saveStock(AppLocalizations l10n) async {
-    if (_saving || _rows.isEmpty) return;
+  Future<void> _save(AppLocalizations l10n) async {
+    final rows = _rows.where((r) => !r.skipped).toList();
+    if (_busy || rows.isEmpty) return;
     setState(() {
-      _saving = true;
+      _busy = true;
       _error = null;
     });
     try {
-      final settings = await ref.read(shopRepositoryProvider).getSettings();
-      await ref
-          .read(shopRepositoryProvider)
-          .saveStockEntry(
-            idempotencyKey: _idempotencyKey,
-            supplierName: _supplierName,
-            billRef: _billRef,
-            isDemo: settings?.demoMode ?? false,
-            items: _rows
-                .map(
-                  (r) => StockItemInput(
-                    productId: r.product.id,
-                    productName: r.product.name,
-                    unit: r.unit,
-                    baseQuantity: r.baseQuantity,
-                    unitCostPaise: r.unitCostPaise,
-                  ),
-                )
-                .toList(),
-          );
+      if (_alreadySaved && !await _confirmDuplicate()) return;
+      final repo = ref.read(shopRepositoryProvider);
+      final db = ref.read(appDatabaseProvider);
+      final settings = await repo.getSettings();
+      final storeId =
+          settings?.activeStoreId ?? (await repo.getStores()).first.id;
+      final isDemo = settings?.demoMode ?? false;
+
+      // All or nothing: new products, stock and aliases commit together.
+      await db.transaction(() async {
+        final priced = <StockItemInput>[];
+        final unpriced = <UnpricedStockInput>[];
+        final created = <String, Product>{};
+        final catalog = await repo.getProducts(storeId: storeId);
+        for (final row in rows) {
+          var product = row.product;
+          if (product == null) {
+            final name = row.line.name.trim();
+            final key = name.toLowerCase();
+            product =
+                created[key] ??
+                catalog.where((p) => p.name.toLowerCase() == key).firstOrNull;
+            product ??= await repo.upsertProduct(
+              storeId: storeId,
+              name: name,
+              unit: row.unit,
+              sellingPricePaise: row.sellingPricePaise!,
+              isDemo: isDemo,
+            );
+            created[key] = product;
+            if (product.unitKey != row.unit.key) {
+              throw ValidationError(
+                '$name already exists with a different unit',
+              );
+            }
+          } else {
+            await repo.addProductAlias(product.id, row.line.name);
+          }
+          if (row.isPriced) {
+            priced.add(
+              StockItemInput(
+                productId: product.id,
+                productName: product.name,
+                unit: row.unit,
+                baseQuantity: row.baseQuantity!,
+                unitCostPaise: row.unitCostPaise!,
+              ),
+            );
+          } else {
+            unpriced.add(
+              UnpricedStockInput(
+                productId: product.id,
+                baseQuantity: row.baseQuantity!,
+              ),
+            );
+          }
+        }
+        await repo.receiveStock(
+          storeId: storeId,
+          idempotencyKey: _importKey,
+          supplierName: _supplier.text,
+          billRef: _document?.billRef,
+          priced: priced,
+          unpriced: unpriced,
+          isDemo: isDemo,
+        );
+      });
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(l10n.addedToStockMsg(_rows.length)),
+          content: Text(l10n.addedToStockMsg(rows.length)),
           backgroundColor: TijoriColors.success,
         ),
       );
       context.go('/stock');
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.toString());
+      setState(
+        () => _error = e is ValidationError
+            ? e.message
+            : 'Could not save. Nothing was added.',
+      );
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Widget _sources() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ElevatedButton.icon(
+        onPressed: _busy ? null : () => _takePhoto(ImageSource.camera),
+        icon: const Icon(Icons.photo_camera_rounded),
+        label: const Text('Take a photo'),
+      ),
+      const SizedBox(height: TijoriSpacing.sm),
+      OutlinedButton.icon(
+        onPressed: _busy ? null : () => _takePhoto(ImageSource.gallery),
+        icon: const Icon(Icons.photo_library_outlined),
+        label: const Text('Choose from gallery'),
+      ),
+      const SizedBox(height: TijoriSpacing.sm),
+      OutlinedButton.icon(
+        onPressed: _busy ? null : _pickFile,
+        icon: const Icon(Icons.upload_file_rounded),
+        label: const Text('PDF, Excel, CSV or Word'),
+      ),
+      const SizedBox(height: TijoriSpacing.sm),
+      Text(
+        'Photos and documents are sent to Sarvam to be read (charged per '
+        'page). Excel and CSV stay on this phone.',
+        style: TijoriText.labelSm(context),
+        textAlign: TextAlign.center,
+      ),
+    ],
+  );
+
+  Widget _rowTile(IntakeRow row) {
+    final problem = row.problem;
+    final details = [
+      if (row.baseQuantity != null)
+        formatQuantity(row.baseQuantity!, row.unit),
+      if (row.unitCostPaise != null)
+        '${formatInr(row.unitCostPaise!)}/${row.unit.rateLabel}'
+            '${row.fromLastPrice ? ' (last price)' : ''}'
+      else
+        'price not known',
+    ].join(' · ');
+    final notes = [
+      if (row.skipped) 'Skipped' else ?problem,
+      if (!row.skipped && row.assumedUnit) 'Unit assumed',
+      if (!row.skipped && row.amountMismatch) 'Bill amount ≠ rate × quantity',
+    ].join(' · ');
+    final name = row.product?.name ?? '${row.line.name} (new)';
+    return ListTile(
+      leading: Icon(
+        row.skipped
+            ? Icons.block_rounded
+            : problem == null
+            ? Icons.check_circle_rounded
+            : Icons.error_outline_rounded,
+        color: row.skipped
+            ? TijoriColors.muted
+            : problem == null
+            ? TijoriColors.success
+            : TijoriColors.danger,
+      ),
+      title: Text(name, style: TijoriText.titleMd(context)),
+      subtitle: Text(
+        [
+          if (row.product != null && row.product!.name != row.line.name)
+            'Written: ${row.line.name}',
+          details,
+          if (notes.isNotEmpty) notes,
+        ].join('\n'),
+      ),
+      trailing: row.isPriced ? Text(formatInr(row.totalPaise)) : null,
+      onTap: _busy ? null : () => _edit(row),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final totalCost = _rows.fold(0, (s, r) => s + r.lineTotalPaise);
+    final active = _rows.where((r) => !r.skipped).toList();
+    final waiting = active.where((r) => r.problem != null).length;
+    final total = active.fold(0, (s, r) => s + r.totalPaise);
+    final billTotal = _document?.totalPaise;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      appBar: AppBar(title: Text(l10n.newStock)),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(TijoriSpacing.md),
           children: [
-            Text(l10n.newStock),
-            Text(
-              '$_supplierName · $_billRef',
-              style: TijoriText.labelSm(context),
-            ),
+            if (_busy) const LinearProgressIndicator(),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: TijoriSpacing.sm),
+                child: Text(
+                  _error!,
+                  style: TijoriText.labelMd(context)
+                      .copyWith(color: TijoriColors.danger),
+                ),
+              ),
+            _sources(),
+            if (_rows.isNotEmpty) ...[
+              const SizedBox(height: TijoriSpacing.md),
+              TextField(
+                controller: _supplier,
+                decoration: const InputDecoration(labelText: 'Supplier'),
+              ),
+              const SizedBox(height: TijoriSpacing.sm),
+              Text(
+                '${_rows.length} items read · $waiting need attention · '
+                '${formatInr(total)}',
+                style: TijoriText.labelMd(context),
+              ),
+              if (billTotal != null && (billTotal - total).abs() > 100)
+                Text(
+                  'Bill total is ${formatInr(billTotal)}. Check for tax, '
+                  'discounts or a missed line.',
+                  style: TijoriText.labelMd(context),
+                ),
+              if (_alreadySaved)
+                Text(
+                  'This file or bill number was added before.',
+                  style: TijoriText.labelMd(context)
+                      .copyWith(color: TijoriColors.danger),
+                ),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: Column(children: _rows.map(_rowTile).toList()),
+              ),
+              const SizedBox(height: TijoriSpacing.sm),
+              ElevatedButton.icon(
+                onPressed: (_busy || active.isEmpty || waiting > 0)
+                    ? null
+                    : () => _save(l10n),
+                icon: const Icon(Icons.check_circle_outline_rounded),
+                label: Text(l10n.yesAddToStock),
+              ),
+            ],
           ],
         ),
-        actions: [
-          if (_isDemoScan)
-            Padding(
-              padding: const EdgeInsets.only(right: TijoriSpacing.md),
-              child: DemoBadge(label: l10n.demo),
-            ),
-        ],
-      ),
-      body: SafeArea(
-        child: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : Column(
-                children: [
-                  Expanded(
-                    child: ListView(
-                      padding: const EdgeInsets.all(TijoriSpacing.md),
-                      children: [
-                        Card(
-                          child: ListTile(
-                            leading: const Icon(
-                              Icons.receipt_long_rounded,
-                              color: TijoriColors.primary,
-                            ),
-                            title: Text(
-                              l10n.supplierBillPhoto,
-                              style: TijoriText.titleMd(context),
-                            ),
-                            subtitle: Text(
-                              l10n.itemsTapToEdit(_rows.length),
-                              style: TijoriText.labelMd(context),
-                            ),
-                            trailing: Text(
-                              formatInr(totalCost),
-                              style: TijoriText.rowAmount(context),
-                            ),
-                            onTap: _scanSupplierBill,
-                          ),
-                        ),
-                        const SizedBox(height: TijoriSpacing.md),
-
-                        if (_rows.isEmpty)
-                          Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(TijoriSpacing.lg),
-                              child: Column(
-                                children: [
-                                  Text(
-                                    l10n.noItemsScanned,
-                                    style: TijoriText.titleMd(context),
-                                  ),
-                                  const SizedBox(height: TijoriSpacing.sm),
-                                  OutlinedButton.icon(
-                                    onPressed: _scanSupplierBill,
-                                    icon: const Icon(
-                                      Icons.document_scanner_outlined,
-                                    ),
-                                    label: Text(l10n.scanDemoBill),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          )
-                        else
-                          Card(
-                            clipBehavior: Clip.antiAlias,
-                            child: Column(
-                              children: [
-                                for (var i = 0; i < _rows.length; i++) ...[
-                                  if (i > 0)
-                                    const Divider(
-                                      height: 1,
-                                      color: TijoriColors.hairline,
-                                    ),
-                                  ListTile(
-                                    minTileHeight: TijoriSpacing.minTouch,
-                                    title: Text(
-                                      CatalogLocalizer.productName(
-                                        l10n,
-                                        _rows[i].product.name,
-                                      ),
-                                      style: TijoriText.titleMd(context),
-                                    ),
-                                    subtitle: Text(
-                                      formatQuantityByRate(
-                                        baseQuantity: _rows[i].baseQuantity,
-                                        ratePaise: _rows[i].unitCostPaise,
-                                        unit: _rows[i].unit,
-                                      ),
-                                      style: TijoriText.labelMd(context),
-                                    ),
-                                    trailing: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          formatInr(_rows[i].lineTotalPaise),
-                                          style: TijoriText.rowAmount(context),
-                                        ),
-                                        const SizedBox(width: TijoriSpacing.xs),
-                                        const Icon(
-                                          Icons.edit_outlined,
-                                          size: 18,
-                                          color: TijoriColors.muted,
-                                        ),
-                                      ],
-                                    ),
-                                    onTap: () => _editRow(l10n, _rows[i]),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-
-                        if (_error != null) ...[
-                          const SizedBox(height: TijoriSpacing.sm),
-                          Text(
-                            _error!,
-                            style: TijoriText.labelMd(context)
-                                .copyWith(color: TijoriColors.danger),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(TijoriSpacing.md),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        OutlinedButton.icon(
-                          onPressed: () => context.push('/listening'),
-                          icon: const Icon(Icons.mic_rounded),
-                          label: Text(l10n.speakToEditAnything),
-                        ),
-                        const SizedBox(height: TijoriSpacing.sm),
-                        ElevatedButton.icon(
-                          onPressed: (_saving || _rows.isEmpty)
-                              ? null
-                              : () => _saveStock(l10n),
-                          icon: const Icon(Icons.check_circle_outline_rounded),
-                          label: Text(
-                            _saving ? l10n.adding : l10n.yesAddToStock,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
       ),
     );
   }
