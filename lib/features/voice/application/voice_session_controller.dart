@@ -315,7 +315,6 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
           lastCommand: command,
         );
       case GetReportCommand():
-        final h = await repo.getDailyHisaab();
         final settings = await repo.getSettings();
         final language = settings?.languageCode ?? 'en';
         final storeId = settings?.activeStoreId ?? (await repo.getStores()).first.id;

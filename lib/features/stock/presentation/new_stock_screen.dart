@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
+import '../../../core/errors/app_error.dart';
 import '../../../core/money/money.dart';
 import '../../../core/stock/scanned_document.dart';
 import '../../../core/stock/table_import.dart';
