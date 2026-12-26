@@ -5,6 +5,7 @@ import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
 import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/money/money.dart';
+import '../../../data/database/app_database.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/bill_row.dart';
 
@@ -12,20 +13,27 @@ import '../../../shared/widgets/bill_row.dart';
 class ExpensesScreen extends ConsumerWidget {
   const ExpensesScreen({super.key});
 
-  Future<void> _addExpenseDialog(
+  Future<void> _expenseDialog(
     BuildContext context,
     WidgetRef ref,
-    AppLocalizations l10n,
-  ) async {
-    final titleCtrl = TextEditingController();
-    final amountCtrl = TextEditingController();
-    var category = 'Shop';
+    AppLocalizations l10n, {
+    Expense? existing,
+  }) async {
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final amountCtrl = TextEditingController(
+      text: existing == null
+          ? ''
+          : (existing.amountPaise / 100).toStringAsFixed(
+              existing.amountPaise % 100 == 0 ? 0 : 2,
+            ),
+    );
+    var category = existing?.category ?? 'Shop';
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(l10n.addExpense),
+          title: Text(existing == null ? l10n.addExpense : l10n.edit),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -68,6 +76,19 @@ class ExpensesScreen extends ConsumerWidget {
             ],
           ),
           actions: [
+            if (existing != null)
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: TijoriColors.danger,
+                ),
+                onPressed: () async {
+                  await ref
+                      .read(shopRepositoryProvider)
+                      .softDeleteExpense(existing.id);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+                child: Text(l10n.delete),
+              ),
             TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: Text(l10n.cancel),
@@ -78,13 +99,21 @@ class ExpensesScreen extends ConsumerWidget {
                 if (titleCtrl.text.trim().isEmpty || amt == null || amt <= 0) {
                   return;
                 }
-                await ref
-                    .read(shopRepositoryProvider)
-                    .addExpense(
-                      title: titleCtrl.text,
-                      amountPaise: amt,
-                      category: category,
-                    );
+                final repo = ref.read(shopRepositoryProvider);
+                if (existing == null) {
+                  await repo.addExpense(
+                    title: titleCtrl.text,
+                    amountPaise: amt,
+                    category: category,
+                  );
+                } else {
+                  await repo.updateExpense(
+                    id: existing.id,
+                    title: titleCtrl.text,
+                    amountPaise: amt,
+                    category: category,
+                  );
+                }
                 if (ctx.mounted) Navigator.pop(ctx);
               },
               child: Text(l10n.save),
@@ -106,7 +135,7 @@ class ExpensesScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(l10n.expenses)),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _addExpenseDialog(context, ref, l10n),
+        onPressed: () => _expenseDialog(context, ref, l10n),
         backgroundColor: TijoriColors.primary,
         foregroundColor: TijoriColors.surface,
         icon: const Icon(Icons.add_rounded),
@@ -171,6 +200,12 @@ class ExpensesScreen extends ConsumerWidget {
                         ),
                         amountText: formatInr(expenses[i].amountPaise),
                         amountColor: TijoriColors.danger,
+                        onTap: () => _expenseDialog(
+                          context,
+                          ref,
+                          l10n,
+                          existing: expenses[i],
+                        ),
                       ),
                     ],
                   ],

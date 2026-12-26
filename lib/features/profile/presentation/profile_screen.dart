@@ -6,6 +6,7 @@ import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
 import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/l10n/supported_languages.dart';
+import '../../../data/sync/sync_service.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../onboarding/application/auth_controller.dart';
 
@@ -21,6 +22,9 @@ class ProfileScreen extends ConsumerWidget {
     final stores = ref.watch(storesStreamProvider).value ?? const [];
     final activeStoreId = ref.watch(activeStoreIdProvider);
     final currentLang = settings?.languageCode ?? 'en';
+    final pendingCount = ref.watch(pendingOutboxCountProvider).value ?? 0;
+    final auth = ref.watch(authControllerProvider);
+    final cloudSignedIn = auth.isCloudConfigured && auth.currentUser != null;
 
     return Scaffold(
       appBar: AppBar(
@@ -71,9 +75,62 @@ class ProfileScreen extends ConsumerWidget {
                                 'Offline demo account',
                             style: TijoriText.labelMd(context),
                           ),
+                          const SizedBox(height: TijoriSpacing.xs),
+                          Row(
+                            children: [
+                              Icon(
+                                cloudSignedIn
+                                    ? (pendingCount == 0
+                                          ? Icons.cloud_done_outlined
+                                          : Icons.cloud_upload_outlined)
+                                    : Icons.cloud_off_outlined,
+                                size: 15,
+                                color: cloudSignedIn
+                                    ? (pendingCount == 0
+                                          ? TijoriColors.success
+                                          : TijoriColors.tertiary)
+                                    : TijoriColors.muted,
+                              ),
+                              const SizedBox(width: TijoriSpacing.xs),
+                              Text(
+                                cloudSignedIn
+                                    ? (pendingCount == 0
+                                          ? 'Cloud synced'
+                                          : '$pendingCount pending sync')
+                                    : 'Offline mode',
+                                style: TijoriText.labelSm(context).copyWith(
+                                  color: cloudSignedIn
+                                      ? (pendingCount == 0
+                                            ? TijoriColors.success
+                                            : TijoriColors.tertiary)
+                                      : TijoriColors.muted,
+                                ),
+                              ),
+                            ],
+                          ),
                         ],
                       ),
                     ),
+                    if (cloudSignedIn)
+                      IconButton(
+                        tooltip: 'Sync now',
+                        icon: const Icon(Icons.sync_rounded),
+                        onPressed: () async {
+                          final res = await ref
+                              .read(syncServiceProvider)
+                              .syncNow();
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                res.ok
+                                    ? 'Synced (${res.pushedCount} up, ${res.pulledCount} down)'
+                                    : (res.errorMessage ?? 'Sync paused'),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
                   ],
                 ),
               ),
@@ -182,6 +239,50 @@ class ProfileScreen extends ConsumerWidget {
 
             OutlinedButton.icon(
               onPressed: () async {
+                if (cloudSignedIn && pendingCount > 0) {
+                  final choice = await showDialog<String>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: Text('$pendingCount unsynced changes'),
+                      content: const Text(
+                        'Signing out clears local data from this phone. Sync first so your latest bills are backed up.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx, 'cancel'),
+                          child: Text(l10n.cancel),
+                        ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: TijoriColors.danger,
+                          ),
+                          onPressed: () => Navigator.pop(ctx, 'force'),
+                          child: const Text('Sign out anyway'),
+                        ),
+                        ElevatedButton(
+                          onPressed: () => Navigator.pop(ctx, 'sync'),
+                          child: const Text('Sync & sign out'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (choice == 'cancel' || choice == null) return;
+                  if (choice == 'sync') {
+                    final res = await ref.read(syncServiceProvider).syncNow();
+                    if (!res.ok) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            res.errorMessage ??
+                                'Sync failed; staying signed in.',
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+                  }
+                }
                 await ref.read(authControllerProvider).signOut();
                 if (context.mounted) context.go('/auth');
               },

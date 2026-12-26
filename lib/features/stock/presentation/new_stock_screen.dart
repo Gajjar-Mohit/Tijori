@@ -180,13 +180,14 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
       _error = null;
     });
     try {
+      final settings = await ref.read(shopRepositoryProvider).getSettings();
       await ref
           .read(shopRepositoryProvider)
           .saveStockEntry(
             idempotencyKey: _idempotencyKey,
             supplierName: _supplierName,
             billRef: _billRef,
-            isDemo: _isDemoScan,
+            isDemo: settings?.demoMode ?? false,
             items: _rows
                 .map(
                   (r) => StockItemInput(

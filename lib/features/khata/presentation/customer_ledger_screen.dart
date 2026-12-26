@@ -56,6 +56,57 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
     }
   }
 
+  Future<void> _editCustomerDialog(
+    AppLocalizations l10n,
+    Customer customer,
+  ) async {
+    final nameCtrl = TextEditingController(text: customer.name);
+    final phoneCtrl = TextEditingController(text: customer.phone ?? '');
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.edit),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              decoration: InputDecoration(labelText: l10n.customerName),
+            ),
+            const SizedBox(height: TijoriSpacing.sm),
+            TextField(
+              controller: phoneCtrl,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Phone (optional)'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(l10n.cancel),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              if (nameCtrl.text.trim().isEmpty) return;
+              await ref
+                  .read(shopRepositoryProvider)
+                  .updateCustomer(
+                    id: customer.id,
+                    name: nameCtrl.text,
+                    phone: phoneCtrl.text,
+                  );
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: Text(l10n.save),
+          ),
+        ],
+      ),
+    );
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -85,6 +136,13 @@ class _CustomerLedgerScreenState extends ConsumerState<CustomerLedgerScreen> {
                 Text(l10n.customerLedger, style: TijoriText.labelSm(context)),
               ],
             ),
+            actions: [
+              IconButton(
+                tooltip: l10n.edit,
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: () => _editCustomerDialog(l10n, customer),
+              ),
+            ],
           ),
           body: SafeArea(
             child: ListView(

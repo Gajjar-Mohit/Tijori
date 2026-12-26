@@ -134,6 +134,43 @@ class _StockScreenState extends ConsumerState<StockScreen> {
             ),
           ),
           actions: [
+            if (existing != null)
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: TijoriColors.danger,
+                ),
+                onPressed: () async {
+                  final ok = await showDialog<bool>(
+                    context: ctx,
+                    builder: (dctx) => AlertDialog(
+                      title: Text('${l10n.delete} ${existing.name}?'),
+                      content: const Text(
+                        'This item will be archived and removed from stock lists.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dctx, false),
+                          child: Text(l10n.cancel),
+                        ),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: TijoriColors.danger,
+                          ),
+                          onPressed: () => Navigator.pop(dctx, true),
+                          child: Text(l10n.delete),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (ok == true) {
+                    await ref
+                        .read(shopRepositoryProvider)
+                        .softDeleteProduct(existing.id);
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  }
+                },
+                child: Text(l10n.delete),
+              ),
             TextButton(
               onPressed: () => Navigator.pop(ctx),
               child: Text(l10n.cancel),

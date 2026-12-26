@@ -147,9 +147,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     const SizedBox(height: TijoriSpacing.sm),
                     ElevatedButton(
                       onPressed: () async {
-                        await ref
-                            .read(shopRepositoryProvider)
-                            .updateSettings(shopName: _shopCtrl.text);
+                        final newName = _shopCtrl.text.trim();
+                        if (newName.isEmpty) return;
+                        final repo = ref.read(shopRepositoryProvider);
+                        final activeStoreId = ref.read(activeStoreIdProvider);
+                        if (activeStoreId.isNotEmpty) {
+                          await repo.updateStore(
+                            storeId: activeStoreId,
+                            name: newName,
+                          );
+                        } else {
+                          await repo.updateSettings(shopName: newName);
+                        }
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(content: Text(l10n.shopNameSaved)),
@@ -248,48 +257,49 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: TijoriSpacing.md),
-
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: TijoriColors.danger,
-                side: const BorderSide(color: TijoriColors.dangerBorder),
-              ),
-              onPressed: () async {
-                final ok = await showDialog<bool>(
-                  context: context,
-                  builder: (ctx) => AlertDialog(
-                    title: Text('${l10n.resetDemoData}?'),
-                    content: Text(l10n.resetDemoDataBody),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(ctx, false),
-                        child: Text(l10n.cancel),
-                      ),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: TijoriColors.danger,
+            if (settings?.demoMode ?? true) ...[
+              const SizedBox(height: TijoriSpacing.md),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: TijoriColors.danger,
+                  side: const BorderSide(color: TijoriColors.dangerBorder),
+                ),
+                onPressed: () async {
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      title: Text('${l10n.resetDemoData}?'),
+                      content: Text(l10n.resetDemoDataBody),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: Text(l10n.cancel),
                         ),
-                        onPressed: () => Navigator.pop(ctx, true),
-                        child: Text(l10n.reset),
-                      ),
-                    ],
-                  ),
-                );
-                if (ok == true) {
-                  await ref
-                      .read(shopRepositoryProvider)
-                      .resetDemoData(markOnboardingDone: true);
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(SnackBar(content: Text(l10n.demoDataReset)));
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: TijoriColors.danger,
+                          ),
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: Text(l10n.reset),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (ok == true) {
+                    await ref
+                        .read(shopRepositoryProvider)
+                        .resetDemoData(markOnboardingDone: true);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(l10n.demoDataReset)),
+                      );
+                    }
                   }
-                }
-              },
-              icon: const Icon(Icons.delete_sweep_outlined),
-              label: Text(l10n.resetDemoData),
-            ),
+                },
+                icon: const Icon(Icons.delete_sweep_outlined),
+                label: Text(l10n.resetDemoData),
+              ),
+            ],
           ],
         ),
       ),

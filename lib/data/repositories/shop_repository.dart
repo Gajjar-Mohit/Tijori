@@ -183,6 +183,7 @@ class ShopRepository {
     bool? demoMode,
     String? gstOrPhone,
     DateTime? lastSyncAt,
+    bool clearLastSyncAt = false,
     String? lastSyncError,
     bool clearLastSyncError = false,
   }) async {
@@ -249,9 +250,11 @@ class ShopRepository {
         gstOrPhone: gstOrPhone == null
             ? const Value.absent()
             : Value(gstOrPhone.trim().isEmpty ? null : gstOrPhone.trim()),
-        lastSyncAt: lastSyncAt == null
-            ? const Value.absent()
-            : Value(lastSyncAt.toUtc()),
+        lastSyncAt: clearLastSyncAt
+            ? const Value(null)
+            : (lastSyncAt == null
+                  ? const Value.absent()
+                  : Value(lastSyncAt.toUtc())),
         lastSyncError: clearLastSyncError
             ? const Value(null)
             : (lastSyncError == null
@@ -292,6 +295,7 @@ class ShopRepository {
           : (email?.split('@').first ?? SeedData.defaultOwnerName),
       clearActiveStoreId: shouldClear,
       demoMode: userId == null,
+      clearLastSyncAt: shouldClear,
       clearLastSyncError: true,
     );
   }
@@ -307,6 +311,7 @@ class ShopRepository {
       clearOwnerUserId: true,
       clearOwnerEmail: true,
       clearActiveStoreId: clearLocalData,
+      clearLastSyncAt: clearLocalData,
       clearLastSyncError: true,
     );
   }
@@ -509,6 +514,106 @@ class ShopRepository {
     );
   }
 
+  /// Renames/updates a store and queues the upsert in the same transaction.
+  Future<Store> updateStore({
+    required String storeId,
+    required String name,
+    String? category,
+    String? area,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw const ValidationError('Store name is required', field: 'name');
+    }
+    final now = _nowUtc();
+    final updated = await _db.transaction(() async {
+      final existing = await (_db.select(
+        _db.stores,
+      )..where((t) => t.id.equals(storeId))).getSingle();
+      final nextCat = category ?? existing.category;
+      final nextArea = area == null
+          ? existing.area
+          : (area.trim().isEmpty ? null : area.trim());
+      await (_db.update(_db.stores)..where((t) => t.id.equals(storeId))).write(
+        StoresCompanion(
+          name: Value(trimmed),
+          category: Value(nextCat),
+          area: Value(nextArea),
+          updatedAt: Value(now),
+        ),
+      );
+      if (!existing.isDemo) {
+        await _enqueueOutbox(
+          entityType: 'store',
+          entityId: storeId,
+          storeId: storeId,
+          operation: 'upsert',
+          idempotencyKey: 'store-upd-$storeId-${now.microsecondsSinceEpoch}',
+          now: now,
+          payload: {
+            'id': storeId,
+            'idempotency_key': existing.idempotencyKey,
+            'name': trimmed,
+            'category': nextCat,
+            'area': nextArea,
+            'is_demo': existing.isDemo,
+            'created_at': existing.createdAt.toUtc().toIso8601String(),
+            'updated_at': now.toIso8601String(),
+          },
+        );
+      }
+      return (_db.select(
+        _db.stores,
+      )..where((t) => t.id.equals(storeId))).getSingle();
+    });
+    final settings = await getSettings();
+    if (settings?.activeStoreId == storeId) {
+      await updateSettings(shopName: trimmed);
+    }
+    return updated;
+  }
+
+  /// Soft-deletes a product locally and queues the tombstone for Supabase.
+  Future<void> softDeleteProduct(String productId) async {
+    final now = _nowUtc();
+    await _db.transaction(() async {
+      final existing = await (_db.select(
+        _db.products,
+      )..where((t) => t.id.equals(productId))).getSingleOrNull();
+      if (existing == null || existing.deletedAt != null) return;
+      await (_db.update(
+        _db.products,
+      )..where((t) => t.id.equals(productId))).write(
+        ProductsCompanion(deletedAt: Value(now), updatedAt: Value(now)),
+      );
+      if (!existing.isDemo) {
+        await _enqueueOutbox(
+          entityType: 'product',
+          entityId: productId,
+          storeId: existing.storeId,
+          operation: 'upsert',
+          idempotencyKey: 'prod-del-$productId-${now.microsecondsSinceEpoch}',
+          now: now,
+          payload: {
+            'id': productId,
+            'store_id': existing.storeId,
+            'idempotency_key': existing.idempotencyKey,
+            'name': existing.name,
+            'aliases': existing.aliases,
+            'unit_key': existing.unitKey,
+            'selling_price_paise': existing.sellingPricePaise,
+            'cost_price_paise': existing.costPricePaise,
+            'low_stock_threshold_base_qty': existing.lowStockThresholdBaseQty,
+            'is_demo': existing.isDemo,
+            'created_at': existing.createdAt.toUtc().toIso8601String(),
+            'updated_at': now.toIso8601String(),
+            'deleted_at': now.toIso8601String(),
+          },
+        );
+      }
+    });
+  }
+
   // --- Products & Stock ---
 
   Stream<List<Product>> watchProducts({String? storeId}) {
@@ -644,6 +749,31 @@ class ShopRepository {
       }
 
       final sid = await _resolveStoreId(storeId);
+      // Match Postgres case-insensitive active unique index to avoid 23505 sync conflicts.
+      final dupeRow = await _db
+          .customSelect(
+            'SELECT id FROM products WHERE store_id = ? AND LOWER(name) = LOWER(?) AND deleted_at IS NULL LIMIT 1',
+            variables: [
+              Variable.withString(sid),
+              Variable.withString(cleanName),
+            ],
+          )
+          .getSingleOrNull();
+      if (dupeRow != null) {
+        final dupeId = dupeRow.read<String>('id');
+        return upsertProduct(
+          id: dupeId,
+          storeId: sid,
+          name: cleanName,
+          unit: unit,
+          sellingPricePaise: sellingPricePaise,
+          costPricePaise: costPricePaise,
+          stockBaseQty: stockBaseQty,
+          lowStockThresholdBaseQty: lowStockThresholdBaseQty,
+          aliases: aliases,
+          isDemo: isDemo,
+        );
+      }
       final newId = _uuid.v4();
       final idemKey = _uuid.v4();
       final threshold =
@@ -1386,7 +1516,10 @@ class ShopRepository {
       final now = _nowUtc();
       final newKey = _uuid.v4();
       final newBillId = _uuid.v4();
-      final newBillNumber = '${original.billNumber}-E';
+      final rawNumber = '${original.billNumber}-E';
+      final newBillNumber = rawNumber.length <= 40
+          ? rawNumber
+          : 'E-${newBillId.substring(0, 8).toUpperCase()}';
       var totalPaise = 0;
       for (final item in items) {
         totalPaise += item.lineTotalPaise;
@@ -1627,13 +1760,17 @@ class ShopRepository {
     final now = _nowUtc();
 
     return _db.transaction(() async {
-      final existing =
-          await (_db.select(_db.customers)
-                ..where((t) => t.storeId.equals(sid))
-                ..where((t) => t.name.equals(trimmed))
-                ..where((t) => t.deletedAt.isNull()))
-              .getSingleOrNull();
-      if (existing != null) return existing;
+      final dupeRow = await _db
+          .customSelect(
+            'SELECT id FROM customers WHERE store_id = ? AND LOWER(name) = LOWER(?) AND deleted_at IS NULL LIMIT 1',
+            variables: [Variable.withString(sid), Variable.withString(trimmed)],
+          )
+          .getSingleOrNull();
+      if (dupeRow != null) {
+        return (_db.select(
+          _db.customers,
+        )..where((t) => t.id.equals(dupeRow.read<String>('id')))).getSingle();
+      }
 
       final id = _uuid.v4();
       final idemKey = _uuid.v4();
@@ -1673,6 +1810,144 @@ class ShopRepository {
       }
       return (_db.select(
         _db.customers,
+      )..where((t) => t.id.equals(id))).getSingle();
+    });
+  }
+
+  Future<void> updateCustomer({
+    required String id,
+    required String name,
+    String? phone,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw const ValidationError('Customer name is required', field: 'name');
+    }
+    final cleanPhone = phone?.trim().isEmpty == true ? null : phone?.trim();
+    final now = _nowUtc();
+    await _db.transaction(() async {
+      final existing = await (_db.select(
+        _db.customers,
+      )..where((t) => t.id.equals(id))).getSingle();
+      await (_db.update(_db.customers)..where((t) => t.id.equals(id))).write(
+        CustomersCompanion(
+          name: Value(trimmed),
+          phone: Value(cleanPhone),
+          updatedAt: Value(now),
+        ),
+      );
+      if (!existing.isDemo) {
+        await _enqueueOutbox(
+          entityType: 'customer',
+          entityId: id,
+          storeId: existing.storeId,
+          operation: 'upsert',
+          idempotencyKey: 'cust-upd-$id-${now.microsecondsSinceEpoch}',
+          now: now,
+          payload: {
+            'id': id,
+            'store_id': existing.storeId,
+            'idempotency_key': existing.idempotencyKey,
+            'name': trimmed,
+            'phone': cleanPhone,
+            'is_demo': existing.isDemo,
+            'created_at': existing.createdAt.toUtc().toIso8601String(),
+            'updated_at': now.toIso8601String(),
+          },
+        );
+      }
+    });
+  }
+
+  Future<void> softDeleteExpense(String expenseId) async {
+    final now = _nowUtc();
+    await _db.transaction(() async {
+      final existing = await (_db.select(
+        _db.expenses,
+      )..where((t) => t.id.equals(expenseId))).getSingleOrNull();
+      if (existing == null || existing.deletedAt != null) return;
+      await (_db.update(
+        _db.expenses,
+      )..where((t) => t.id.equals(expenseId))).write(
+        ExpensesCompanion(deletedAt: Value(now), updatedAt: Value(now)),
+      );
+      if (!existing.isDemo) {
+        await _enqueueOutbox(
+          entityType: 'expense',
+          entityId: expenseId,
+          storeId: existing.storeId,
+          operation: 'upsert',
+          idempotencyKey: 'exp-del-$expenseId-${now.microsecondsSinceEpoch}',
+          now: now,
+          payload: {
+            'id': expenseId,
+            'store_id': existing.storeId,
+            'idempotency_key': existing.idempotencyKey,
+            'title': existing.title,
+            'category': existing.category,
+            'amount_paise': existing.amountPaise,
+            'is_demo': existing.isDemo,
+            'created_at': existing.createdAt.toUtc().toIso8601String(),
+            'updated_at': now.toIso8601String(),
+            'deleted_at': now.toIso8601String(),
+          },
+        );
+      }
+    });
+  }
+
+  Future<Expense> updateExpense({
+    required String id,
+    required String title,
+    required int amountPaise,
+    required String category,
+  }) async {
+    final cleanTitle = title.trim();
+    if (cleanTitle.isEmpty) {
+      throw const ValidationError('Expense title is required', field: 'title');
+    }
+    if (amountPaise <= 0) {
+      throw const ValidationError(
+        'Amount must be greater than zero',
+        field: 'amount',
+      );
+    }
+    final now = _nowUtc();
+    return _db.transaction(() async {
+      final existing = await (_db.select(
+        _db.expenses,
+      )..where((t) => t.id.equals(id))).getSingle();
+      await (_db.update(_db.expenses)..where((t) => t.id.equals(id))).write(
+        ExpensesCompanion(
+          title: Value(cleanTitle),
+          category: Value(category),
+          amountPaise: Value(amountPaise),
+          updatedAt: Value(now),
+        ),
+      );
+      if (!existing.isDemo) {
+        await _enqueueOutbox(
+          entityType: 'expense',
+          entityId: id,
+          storeId: existing.storeId,
+          operation: 'upsert',
+          idempotencyKey: 'exp-upd-$id-${now.microsecondsSinceEpoch}',
+          now: now,
+          payload: {
+            'id': id,
+            'store_id': existing.storeId,
+            'idempotency_key': existing.idempotencyKey,
+            'title': cleanTitle,
+            'category': category,
+            'amount_paise': amountPaise,
+            'is_demo': existing.isDemo,
+            'created_at': existing.createdAt.toUtc().toIso8601String(),
+            'updated_at': now.toIso8601String(),
+          },
+        );
+      }
+      return (_db.select(
+        _db.expenses,
       )..where((t) => t.id.equals(id))).getSingle();
     });
   }

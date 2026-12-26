@@ -39,7 +39,7 @@ class _FakeRemoteAdapter implements RemoteSyncAdapter {
           payload['created_at'] ?? DateTime.now().toUtc().toIso8601String(),
       'updated_at':
           payload['updated_at'] ?? DateTime.now().toUtc().toIso8601String(),
-      'deleted_at': null,
+      'deleted_at': payload['deleted_at'],
     });
   }
 
@@ -297,33 +297,113 @@ void main() {
     expect(res.pushedCount, 7);
   });
 
-  test('demo-to-real sign-in clears demo rows and real starter items queue for sync', () async {
-    await SeedData.resetAndSeed(db, markOnboardingDone: true);
-    expect(await repo.getStores(), isNotEmpty);
-
-    // Real Supabase sign-in clears demo seed data while keeping language & onboarding.
-    await repo.signIn(userId: 'auth-user-123', email: 'owner@shop.com');
-    expect(await repo.getStores(), isEmpty);
-    final settings = await repo.getSettings();
-    expect(settings?.ownerUserId, 'auth-user-123');
-    expect(settings?.demoMode, isFalse);
-    expect(settings?.activeStoreId, isNull);
-
-    // Creating a real store with starter items enqueues store + products + opening stock.
+  test('store rename, soft deletes, edits, and case-insensitive dedupe sync cleanly', () async {
     final store = await repo.createStore(
-      name: 'Patel Kirana',
+      name: 'Alpha Kirana',
       category: 'kirana',
-      seedStarterItems: true,
+      seedStarterItems: false,
     );
-    final products = await repo.getProducts(storeId: store.id);
-    expect(products.length, 3);
-    expect(products.every((p) => !p.isDemo), isTrue);
+    await repo.updateStore(storeId: store.id, name: 'Beta Kirana');
+    expect((await repo.getStores()).single.name, 'Beta Kirana');
+    expect((await repo.getSettings())?.shopName, 'Beta Kirana');
 
-    final pending = await repo.getPendingOutbox();
-    // 1 store + 3 starter products + 3 opening stock movements = 7 outbox items.
-    expect(pending.length, 7);
+    final p1 = await repo.upsertProduct(
+      storeId: store.id,
+      name: 'Aata',
+      unit: MeasureUnit.weight,
+      sellingPricePaise: 4200,
+    );
+    // Case-insensitive duplicate updates existing product instead of throwing 23505.
+    final p2 = await repo.upsertProduct(
+      storeId: store.id,
+      name: 'aata',
+      unit: MeasureUnit.weight,
+      sellingPricePaise: 4400,
+    );
+    expect(p2.id, p1.id);
+    expect(p2.sellingPricePaise, 4400);
+
+    await repo.softDeleteProduct(p1.id);
+    expect(await repo.getProducts(storeId: store.id), isEmpty);
+
+    final c1 = await repo.createCustomer(storeId: store.id, name: 'Mohan');
+    final c2 = await repo.createCustomer(storeId: store.id, name: 'mohan');
+    expect(c2.id, c1.id);
+    await repo.updateCustomer(id: c1.id, name: 'Mohanlal', phone: '9999999999');
+
+    final e = await repo.addExpense(
+      storeId: store.id,
+      title: 'Tea',
+      amountPaise: 2000,
+    );
+    await repo.updateExpense(
+      id: e.id,
+      title: 'Chai',
+      amountPaise: 3000,
+      category: 'Shop',
+    );
+    await repo.softDeleteExpense(e.id);
+
     final res = await sync.syncNow();
     expect(res.ok, isTrue);
-    expect(res.pushedCount, 7);
+    expect(await repo.getPendingOutbox(), isEmpty);
+    final remoteProducts = remote.remoteRows['products'] ?? [];
+    expect(remoteProducts.single['deleted_at'], isNotNull);
+    final remoteExpenses = remote.remoteRows['expenses'] ?? [];
+    expect(remoteExpenses.single['deleted_at'], isNotNull);
+    final remoteStores = remote.remoteRows['stores'] ?? [];
+    expect(remoteStores.single['name'], 'Beta Kirana');
+    final remoteCustomers = remote.remoteRows['customers'] ?? [];
+    expect(remoteCustomers.single['name'], 'Mohanlal');
   });
+
+  test(
+    'sync refreshes session once on expired JWT and retries cleanly',
+    () async {
+      var refreshCalls = 0;
+      var expiredOnce = true;
+      final retryingAdapter = _JwtOnceAdapter(
+        onCheck: () {
+          if (expiredOnce) {
+            expiredOnce = false;
+            throw Exception('PGRST301: JWT expired');
+          }
+        },
+      );
+      final retryingSync = SyncService(
+        db: db,
+        repo: repo,
+        adapter: retryingAdapter,
+        onRefreshSession: () async {
+          refreshCalls += 1;
+          return true;
+        },
+      );
+
+      await repo.createStore(
+        name: 'Refresh Shop',
+        category: 'kirana',
+        seedStarterItems: false,
+      );
+      final res = await retryingSync.syncNow();
+      expect(res.ok, isTrue);
+      expect(refreshCalls, 1);
+      expect(res.pushedCount, 1);
+    },
+  );
+}
+
+class _JwtOnceAdapter extends _FakeRemoteAdapter {
+  _JwtOnceAdapter({required this.onCheck});
+
+  final void Function() onCheck;
+
+  @override
+  Future<void> upsertRow({
+    required String table,
+    required Map<String, Object?> payload,
+  }) async {
+    onCheck();
+    return super.upsertRow(table: table, payload: payload);
+  }
 }

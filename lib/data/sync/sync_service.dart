@@ -147,11 +147,17 @@ class SupabaseSyncAdapter implements RemoteSyncAdapter {
 ///     `stock_entry_items`, `stock_movements`, `khata_entries`):
 ///     never overwritten — merged as insert-or-ignore union by PK/idempotency key.
 class SyncService {
-  SyncService({required this._db, required this._repo, required this._adapter});
+  SyncService({
+    required this._db,
+    required this._repo,
+    required this._adapter,
+    this._onRefreshSession,
+  });
 
   final AppDatabase _db;
   final ShopRepository _repo;
   final RemoteSyncAdapter? _adapter;
+  final Future<bool> Function()? _onRefreshSession;
   bool _running = false;
 
   static const int _pageSize = 200;
@@ -201,34 +207,41 @@ class SyncService {
     try {
       // 1. Push pending outbox items in strict FIFO creation order.
       final pending = await _repo.getPendingOutbox(limit: 100);
+      var refreshedOnce = false;
       for (final item in pending) {
         try {
-          final payload = Map<String, Object?>.from(
-            jsonDecode(item.payloadJson) as Map,
-          );
-          if (item.operation == 'rpc') {
-            final fn = _rpcMap[item.entityType];
-            if (fn == null) {
-              throw StateError('Unknown RPC entityType: ${item.entityType}');
-            }
-            await adapter.callRpc(functionName: fn, params: payload);
-          } else {
-            final tbl = _tableMap[item.entityType];
-            if (tbl == null) {
-              throw StateError('Unknown table entityType: ${item.entityType}');
-            }
-            await adapter.upsertRow(table: tbl, payload: payload);
-          }
+          await _pushOne(adapter, item);
           await _repo.markOutboxSynced(item.id);
           pushed += 1;
         } catch (e) {
+          Object failure = e;
+          if (!refreshedOnce &&
+              _isAuthExpiredError(failure) &&
+              _onRefreshSession != null) {
+            refreshedOnce = true;
+            final ok = await _onRefreshSession();
+            if (ok) {
+              try {
+                await _pushOne(adapter, item);
+                await _repo.markOutboxSynced(item.id);
+                pushed += 1;
+                continue;
+              } catch (retryErr) {
+                failure = retryErr;
+              }
+            }
+          }
           failed += 1;
-          lastError = _friendlySyncError(e);
+          lastError = _friendlySyncError(failure);
           await _repo.recordOutboxFailure(item.id, lastError);
           AppLogger.warn('Sync', 'Outbox item ${item.id} failed: $lastError');
-          // Stop FIFO push on transient connection/paused/quota failure so
+          // Duplicate active name (23505) shouldn't block later independent rows.
+          if (_isUniqueViolation(failure)) {
+            continue;
+          }
+          // Stop FIFO push on transient connection/paused/quota/auth failure so
           // dependent items (e.g. bill referencing new product) stay ordered.
-          if (_isFatalTransportError(e)) {
+          if (_isFatalTransportError(failure)) {
             await _repo.updateSettings(lastSyncError: lastError);
             return SyncResult(
               pushedCount: pushed,
@@ -711,6 +724,37 @@ class SyncService {
     return total;
   }
 
+  Future<void> _pushOne(RemoteSyncAdapter adapter, OutboxData item) async {
+    final payload = Map<String, Object?>.from(
+      jsonDecode(item.payloadJson) as Map,
+    );
+    if (item.operation == 'rpc') {
+      final fn = _rpcMap[item.entityType];
+      if (fn == null) {
+        throw StateError('Unknown RPC entityType: ${item.entityType}');
+      }
+      await adapter.callRpc(functionName: fn, params: payload);
+    } else {
+      final tbl = _tableMap[item.entityType];
+      if (tbl == null) {
+        throw StateError('Unknown table entityType: ${item.entityType}');
+      }
+      await adapter.upsertRow(table: tbl, payload: payload);
+    }
+  }
+
+  static bool _isAuthExpiredError(Object e) {
+    final msg = e.toString().toLowerCase();
+    return msg.contains('pgrst301') ||
+        msg.contains('jwt expired') ||
+        msg.contains('invalid jwt');
+  }
+
+  static bool _isUniqueViolation(Object e) {
+    if (e is PostgrestException && e.code == '23505') return true;
+    return e.toString().contains('23505');
+  }
+
   static bool _isFatalTransportError(Object e) {
     final msg = e.toString().toLowerCase();
     return msg.contains('socketexception') ||
@@ -726,6 +770,21 @@ class SyncService {
   }
 
   static String _friendlySyncError(Object e) {
+    if (e is PostgrestException) {
+      if (e.code == '53100' || e.code == '53200') {
+        return 'Cloud storage limit reached. Export a local backup; nothing was deleted.';
+      }
+      if (e.code == '42501') {
+        return 'Permission denied by cloud policy. Please sign in again.';
+      }
+      if (e.code == '23505') {
+        return 'Duplicate item name in cloud. Rename the duplicate to finish syncing.';
+      }
+      if (e.code == 'PGRST301') {
+        return 'Session expired. Please sign in again to resume syncing.';
+      }
+      return 'Cloud sync error: ${e.message}';
+    }
     final msg = e.toString().toLowerCase();
     if (msg.contains('paused') || msg.contains('503')) {
       return 'Cloud backup is temporarily paused. Your data stays safe on this phone.';
@@ -746,9 +805,11 @@ class SyncService {
 
 final syncServiceProvider = Provider<SyncService>((ref) {
   final client = ref.watch(supabaseClientProvider);
+  final auth = ref.watch(authControllerProvider);
   return SyncService(
     db: ref.watch(appDatabaseProvider),
     repo: ref.watch(shopRepositoryProvider),
     adapter: client == null ? null : SupabaseSyncAdapter(client),
+    onRefreshSession: client == null ? null : auth.refreshSession,
   );
 });

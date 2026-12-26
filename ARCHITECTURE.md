@@ -16,7 +16,7 @@ Offline-first voice-enabled kirana billing app built with Flutter `3.50.4`, Rive
   ```sh
   flutter run --dart-define-from-file=.env.local
   ```
-  Required keys: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (never bundle `.env` in APK assets, never commit keys, never use `service_role` on the client). Omitting keys runs safely in offline-only mode.
+  Required keys: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_ANON_KEY`). For local runs without flags, copy `lib/core/config/local_keys.example.dart` to `lib/core/config/local_keys.dart` (gitignored). Never bundle `.env` in APK assets, never commit keys, and never use `service_role` on the client. Omitting keys runs safely in offline-only mode.
 - **Auth:** Supabase **Email OTP** (`signInWithOtp` / `verifyOTP(type: OtpType.email)`). Tokens are stored in `flutter_secure_storage` (Android Keystore / iOS Keychain). No hard-coded OTPs in release builds. Sign-out wipes local user-scoped tables so accounts never mix.
 - **Supabase RLS & Atomic RPCs (`supabase/migrations/0001_initial_schema.sql`):**
   - RLS enabled on every table (`to authenticated`, zero `anon` access). Composite FKs `(store_id, id)` prevent cross-store references.
