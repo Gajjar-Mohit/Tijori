@@ -1,5 +1,195 @@
 import '../units/units.dart';
 
+/// Spoken filler words, postpositions, and bare unit/container tokens that must
+/// never become bill item names by themselves or stick to the edges of an item.
+const Set<String> kSpokenFillerAndUnitWords = {
+  // Hindi / Hinglish / Gujarati fillers & postpositions
+  'wala',
+  'wali',
+  'wale',
+  'vaala',
+  'vaali',
+  'vaale',
+  'valo',
+  'ka',
+  'ki',
+  'ke',
+  'ko',
+  'se',
+  'me',
+  'mein',
+  'par',
+  'pe',
+  'bhi',
+  'toh',
+  'to',
+  'hai',
+  'hain',
+  'tha',
+  'thi',
+  'ho',
+  'ji',
+  'bhai',
+  'bhaiya',
+  'sir',
+  'madam',
+  'de',
+  'do',
+  'dena',
+  'dedo',
+  'dijiye',
+  'lao',
+  'laao',
+  'rakh',
+  'rakho',
+  'banao',
+  'chahiye',
+  'chahie',
+  'muje',
+  'mujhe',
+  'hume',
+  'humko',
+  'apna',
+  'aap',
+  'aapo',
+  'banavo',
+  'jovo',
+  'ne',
+  'no',
+  'nu',
+  'ni',
+  'na',
+  'ma',
+  'ane',
+  'aur',
+  'ya',
+  'uh',
+  'um',
+  'umm',
+  'hmm',
+  'acha',
+  'achha',
+  'theek',
+  'thik',
+  'bas',
+  'ok',
+  'okay',
+  // English fillers & articles
+  'please',
+  'pls',
+  'plz',
+  'give',
+  'want',
+  'need',
+  'add',
+  'put',
+  'make',
+  'bill',
+  'and',
+  'or',
+  'the',
+  'a',
+  'an',
+  'of',
+  'for',
+  'with',
+  'in',
+  'on',
+  'from',
+  'size',
+  // Bare unit & container words
+  'kg',
+  'kgs',
+  'kilo',
+  'kilos',
+  'kilogram',
+  'kilograms',
+  'g',
+  'gm',
+  'gms',
+  'gram',
+  'grams',
+  'l',
+  'lt',
+  'ltr',
+  'litre',
+  'liter',
+  'litres',
+  'liters',
+  'ml',
+  'pc',
+  'pcs',
+  'piece',
+  'pieces',
+  'nag',
+  'nos',
+  'pack',
+  'packs',
+  'packet',
+  'packets',
+  'pkt',
+  'pkts',
+  'box',
+  'boxes',
+  'carton',
+  'cartons',
+  'bag',
+  'bags',
+  'bottle',
+  'bottles',
+  'btl',
+  'can',
+  'cans',
+  'pouch',
+  'pouches',
+  'dabba',
+  'dabbe',
+  'tin',
+  'tins',
+  'jar',
+  'jars',
+  'dozen',
+  'doz',
+};
+
+/// Trims leading/trailing filler, postposition, and bare unit/container words
+/// from a spoken item name. Returns `null` when nothing meaningful remains
+/// (e.g. `"pack wala"`, `"ka pack"`, `"wala"`, `"kg"`).
+String? cleanSpokenItemName(String raw) {
+  final tokens = raw
+      .trim()
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .split(' ')
+      .where((t) => t.isNotEmpty)
+      .toList();
+
+  bool isNoise(String token) {
+    final cleaned = token.toLowerCase().replaceAll(
+      RegExp(r'[^a-z0-9\u0900-\u0DFF]'),
+      '',
+    );
+    if (cleaned.isEmpty) return true;
+    if (RegExp(r'^\d+$').hasMatch(cleaned)) return true;
+    return kSpokenFillerAndUnitWords.contains(cleaned);
+  }
+
+  while (tokens.isNotEmpty && isNoise(tokens.first)) {
+    tokens.removeAt(0);
+  }
+  while (tokens.isNotEmpty && isNoise(tokens.last)) {
+    tokens.removeLast();
+  }
+  if (tokens.isEmpty) return null;
+
+  // Reject if every remaining token is still filler/unit/number.
+  if (tokens.every(isNoise)) return null;
+
+  final result = tokens.join(' ').trim();
+  final letters = result.replaceAll(RegExp(r'[^a-zA-Z\u0900-\u0DFF]'), '');
+  if (letters.length < 2) return null;
+  return result;
+}
+
 /// A single item extracted from voice or text before validation/matching.
 class ParsedItemInput {
   const ParsedItemInput({

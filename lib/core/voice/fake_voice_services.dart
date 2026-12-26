@@ -319,9 +319,35 @@ class FakeIntentParser implements IntentParser {
         .toList();
 
     final parsedItems = <ParsedItemInput>[];
+    var sawGarbageOrChained = false;
     for (final seg in segments) {
       final item = _parseBillSegment(seg);
-      if (item != null) parsedItems.add(item);
+      if (item == null) {
+        if (seg.split(RegExp(r'\s+')).length >= 2) sawGarbageOrChained = true;
+        continue;
+      }
+      // If a segment still carries another embedded quantity+unit inside the
+      // item name (e.g. "wagh bakri tea 500 g 2 pack maggi"), let the Sarvam
+      // LLM fallback split the full utterance accurately instead of adding
+      // messy half-parsed lines.
+      if (_hasEmbeddedQuantity(item.rawName)) {
+        sawGarbageOrChained = true;
+        continue;
+      }
+      parsedItems.add(item);
+    }
+
+    if (sawGarbageOrChained && segments.length > 1) {
+      return UnknownCommand(
+        rawTranscript: text,
+        reason: 'Complex order — needs smarter parsing.',
+      );
+    }
+    if (sawGarbageOrChained && parsedItems.isEmpty) {
+      return UnknownCommand(
+        rawTranscript: text,
+        reason: 'Could not understand "$text". Try "2 kilo aata, 1 litre tel".',
+      );
     }
 
     if (parsedItems.isNotEmpty) {
@@ -333,6 +359,13 @@ class FakeIntentParser implements IntentParser {
       reason: 'Could not understand "$text". Try "2 kilo aata, 1 litre tel".',
     );
   }
+
+  static final RegExp _embeddedQtyPattern = RegExp(
+    r'\b\d+(?:\.\d+)?\s*(?:kg|kgs|kilo|g|gm|gms|gram|grams|l|ltr|litre|liter|ml|pc|pcs|pack|packs|packet|packets|pkt|box|carton)\b',
+    caseSensitive: false,
+  );
+
+  bool _hasEmbeddedQuantity(String name) => _embeddedQtyPattern.hasMatch(name);
 
   /// Zero-token intent detector for "today's summary" across English, Hindi,
   /// and Gujarati (Romanized and native scripts).
@@ -439,6 +472,7 @@ class FakeIntentParser implements IntentParser {
       'tris': '30',
       'sau': '100',
       'so': '100',
+      'hundred': '100',
       'pachas': '50',
       'pachaas': '50',
       'hazar': '1000',
@@ -463,8 +497,6 @@ class FakeIntentParser implements IntentParser {
       'pieces': 'pc',
       'pis': 'pc',
       'nag': 'pc',
-      'packet': 'pc',
-      'packets': 'pc',
       // Common ASR phonetic spellings so existing seeded catalogs match cleanly
       'tuar': 'toor',
       'tuvar': 'toor',
@@ -488,6 +520,11 @@ class FakeIntentParser implements IntentParser {
       final key = m.group(1)!.toLowerCase();
       return wordToNum[key] ?? m.group(1)!;
     });
+    // Fold spoken hundreds like "5 100 g" -> "500 g", "2 100" -> "200".
+    s = s.replaceAllMapped(
+      RegExp(r'\b([1-9])\s+100\b'),
+      (m) => '${m.group(1)}00',
+    );
     return s;
   }
 
@@ -504,7 +541,8 @@ class FakeIntentParser implements IntentParser {
     ).firstMatch(s);
     if (halfMatch != null) {
       final unitToken = halfMatch.group(1)!;
-      final name = halfMatch.group(2)!.trim();
+      final name = cleanSpokenItemName(halfMatch.group(2)!);
+      if (name == null) return null;
       final isVolume = unitToken.startsWith('l');
       return ParsedItemInput(
         rawName: name,
@@ -513,14 +551,16 @@ class FakeIntentParser implements IntentParser {
       );
     }
 
-    // Explicit quantity + unit + item name: "3 kilo aata", "500 g jeera", "1 litre tel"
+    // Explicit quantity + unit/container + item name:
+    // "3 kilo aata", "500 g jeera", "1 litre tel", "2 pack dettol original soap"
     final qtyUnitMatch = RegExp(
-      r'^(\d+(?:\.\d{1,3})?)\s*(kg|kilo|g|gm|gram|grams|l|ltr|litre|liter|ml|pc|pcs|piece|pieces)\s+(.+)$',
+      r'^(\d+(?:\.\d{1,3})?)\s*(kg|kilo|g|gm|gram|grams|l|ltr|litre|liter|ml|pc|pcs|piece|pieces|pack|packs|packet|packets|pkt|pkts|box|boxes|carton|cartons|bag|bags|bottle|bottles|btl|can|cans|pouch|pouches|dabba|dabbe|tin|tins|jar|jars)\s+(.+)$',
     ).firstMatch(s);
     if (qtyUnitMatch != null) {
       final numVal = double.parse(qtyUnitMatch.group(1)!);
       final unitToken = qtyUnitMatch.group(2)!;
-      final name = qtyUnitMatch.group(3)!.trim();
+      final name = cleanSpokenItemName(qtyUnitMatch.group(3)!);
+      if (name == null) return null;
       final isGramOrMl =
           unitToken == 'g' ||
           unitToken == 'gm' ||
@@ -534,7 +574,35 @@ class FakeIntentParser implements IntentParser {
           unitToken == 'liter' ||
           unitToken == 'ml';
       final isCount =
-          unitToken.startsWith('pc') || unitToken.startsWith('piece');
+          unitToken.startsWith('pc') ||
+          unitToken.startsWith('piece') ||
+          const {
+            'pack',
+            'packs',
+            'packet',
+            'packets',
+            'pkt',
+            'pkts',
+            'box',
+            'boxes',
+            'carton',
+            'cartons',
+            'bag',
+            'bags',
+            'bottle',
+            'bottles',
+            'btl',
+            'can',
+            'cans',
+            'pouch',
+            'pouches',
+            'dabba',
+            'dabbe',
+            'tin',
+            'tins',
+            'jar',
+            'jars',
+          }.contains(unitToken);
       final unit = isCount
           ? MeasureUnit.count
           : (isVol ? MeasureUnit.volume : MeasureUnit.weight);
@@ -548,7 +616,8 @@ class FakeIntentParser implements IntentParser {
     final noUnitMatch = RegExp(r'^(\d+)\s+([a-zA-Z\s]+)$').firstMatch(s);
     if (noUnitMatch != null) {
       final n = int.parse(noUnitMatch.group(1)!);
-      final name = noUnitMatch.group(2)!.trim();
+      final name = cleanSpokenItemName(noUnitMatch.group(2)!);
+      if (name == null) return null;
       if (n == 5 && name.contains('jeera')) {
         return ParsedItemInput(
           rawName: name,

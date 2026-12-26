@@ -89,8 +89,10 @@ class CommandValidator {
     final questions = <String>[];
 
     for (final item in command.items) {
+      final cleanName = cleanSpokenItemName(item.rawName);
+      if (cleanName == null) continue;
       final matches = matchByName<Product>(
-        query: item.rawName,
+        query: cleanName,
         items: catalog,
         termsOf: (p) => [
           p.name,
@@ -132,7 +134,7 @@ class CommandValidator {
         continue;
       }
 
-      // Unknown product -> ask for price with quick choices (never invent a price!).
+      // Unknown product -> ask for price with inline decimal input (never invent a price!).
       if (matches.isEmpty) {
         final unit = item.unit ?? MeasureUnit.weight;
         final qty = item.baseQuantity ?? unit.factor;
@@ -142,7 +144,7 @@ class CommandValidator {
           DraftBillLine(
             lineId: _uuid.v4(),
             productId: null,
-            name: _capitalize(item.rawName),
+            name: _capitalize(cleanName),
             unit: unit,
             baseQuantity: qty,
             unitPricePaise: suppliedPrice,
@@ -155,7 +157,7 @@ class CommandValidator {
           ),
         );
         if (!hasPrice) {
-          questions.add('What is the price of ${_capitalize(item.rawName)}?');
+          questions.add('What is the price of ${_capitalize(cleanName)}?');
         }
         continue;
       }

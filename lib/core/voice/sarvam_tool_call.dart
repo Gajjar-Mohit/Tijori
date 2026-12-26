@@ -13,8 +13,13 @@ Map<String, Object?> sarvamBillRequest(String transcript) => {
       'role': 'system',
       'content':
           'You read one spoken order from an Indian shop, in any Indian '
-          'language. Call add_items with every item the speaker named. Write '
-          'item names in Roman script. Use only quantities that were spoken. '
+          'language. Call add_items with every real product the speaker named. '
+          'Write clean product names in Roman script (e.g. "Dettol Original '
+          'Soap", "Amul Pure Cow Ghee", "Tata Salt"). Use only quantities that '
+          'were spoken. Strictly ignore filler words, postpositions, and bare '
+          'unit/container words like "wala", "wali", "ka", "ki", "ke", "pack", '
+          '"packet", "kg", "de do", "chahiye", "bhai", "please", "um", "uh". '
+          'Never emit an item whose name is only a filler or unit word. '
           'If there is no item with a quantity, do not call any tool.',
     },
     {'role': 'user', 'content': transcript},
@@ -63,7 +68,10 @@ CreateBillCommand? sarvamBillCommand(String responseBody, String transcript) {
 
     final items = <ParsedItemInput>[];
     for (final raw in args['items'] as List) {
-      final name = ((raw as Map)['name'] as String).trim();
+      final cleanedName = cleanSpokenItemName(
+        ((raw as Map)['name'] as String).trim(),
+      );
+      if (cleanedName == null) continue;
       final quantity = raw['quantity'] as num;
       final (unit, factor) = switch (raw['unit']) {
         'kg' => (MeasureUnit.weight, 1000),
@@ -74,8 +82,10 @@ CreateBillCommand? sarvamBillCommand(String responseBody, String transcript) {
         _ => throw const FormatException('unit'),
       };
       final base = (quantity * factor).round();
-      if (name.isEmpty || base <= 0 || base > 1000000) return null;
-      items.add(ParsedItemInput(rawName: name, baseQuantity: base, unit: unit));
+      if (base <= 0 || base > 1000000) return null;
+      items.add(
+        ParsedItemInput(rawName: cleanedName, baseQuantity: base, unit: unit),
+      );
     }
     if (items.isEmpty) return null;
     return CreateBillCommand(rawTranscript: transcript, items: items);
