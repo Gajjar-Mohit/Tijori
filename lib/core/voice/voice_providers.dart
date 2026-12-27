@@ -1,6 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../data/sarvam/sarvam_intent_parser.dart';
 import '../../data/sarvam/sarvam_key_storage.dart';
 import '../../data/sarvam/sarvam_stt_service.dart';
 import 'command_validator.dart';
@@ -26,12 +25,9 @@ final speechToTextProvider = Provider<SpeechToText>((ref) {
   return fake;
 });
 
+/// On-device fallback for when Sarvam is unavailable.
 final intentParserProvider = Provider<IntentParser>((ref) {
-  final apiKey = ref.watch(sarvamApiKeyProvider);
-  if (apiKey == null || apiKey.isEmpty) return FakeIntentParser();
-  final parser = SarvamIntentParser(apiKey: apiKey, local: FakeIntentParser());
-  ref.onDispose(parser.dispose);
-  return parser;
+  return FakeIntentParser();
 });
 
 final textToSpeechProvider = Provider<TextToSpeech>((ref) {

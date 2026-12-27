@@ -6,13 +6,32 @@ import '../../../app/app_providers.dart';
 import '../../../core/errors/app_error.dart';
 import '../../../core/logging/logger.dart';
 import '../../../core/money/money.dart';
+import '../../../core/stock/product_matcher.dart';
+import '../../../core/stock/quantity_resolver.dart';
 import '../../../core/units/units.dart';
 import '../../../core/voice/command_validator.dart';
 import '../../../core/voice/fake_voice_services.dart';
+import '../../../core/voice/shop_agent.dart';
 import '../../../core/voice/speech_to_text.dart';
 import '../../../core/voice/voice_command.dart';
 import '../../../core/voice/voice_providers.dart';
+import '../../../data/database/app_database.dart';
+import '../../../data/repositories/shop_repository.dart';
+import '../../../data/sarvam/sarvam_shop_agent.dart';
 import '../../billing/application/bill_draft_controller.dart';
+import '../../billing/domain/bill_draft.dart';
+import 'pending_action.dart';
+
+/// Items dictated for the supplier order list, picked up by that screen.
+class VoiceOrderItems extends Notifier<List<SpokenItem>> {
+  @override
+  List<SpokenItem> build() => const [];
+
+  void set(List<SpokenItem> items) => state = items;
+}
+
+final voiceOrderItemsProvider =
+    NotifierProvider<VoiceOrderItems, List<SpokenItem>>(VoiceOrderItems.new);
 
 enum VoiceSessionMode {
   idle,
@@ -33,6 +52,7 @@ class VoiceSessionState {
     this.pendingNavigateTo,
     this.summaryRequestedSeq = 0,
     this.lastCommand,
+    this.pending = const [],
   });
 
   final VoiceSessionMode mode;
@@ -46,6 +66,9 @@ class VoiceSessionState {
   final int summaryRequestedSeq;
   final VoiceCommand? lastCommand;
 
+  /// Changes waiting for a tap. Nothing here is saved yet.
+  final List<PendingAction> pending;
+
   VoiceSessionState copyWith({
     VoiceSessionMode? mode,
     String? transcript,
@@ -54,6 +77,7 @@ class VoiceSessionState {
     bool clearNavigation = false,
     int? summaryRequestedSeq,
     VoiceCommand? lastCommand,
+    List<PendingAction>? pending,
   }) {
     return VoiceSessionState(
       mode: mode ?? this.mode,
@@ -64,6 +88,7 @@ class VoiceSessionState {
           : (pendingNavigateTo ?? this.pendingNavigateTo),
       summaryRequestedSeq: summaryRequestedSeq ?? this.summaryRequestedSeq,
       lastCommand: lastCommand ?? this.lastCommand,
+      pending: pending ?? this.pending,
     );
   }
 }
@@ -78,6 +103,7 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
   Future<void> _queue = Future<void>.value();
   String _committed = '';
   bool _active = true;
+  final List<(String, String)> _history = [];
 
   @override
   VoiceSessionState build() {
@@ -86,6 +112,14 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
     _sub = stt.transcripts.listen(_onTranscriptEvent);
     ref.onDispose(() {
       _sub?.cancel();
+    });
+    // Cards and context belong to one shop; drop them when it changes.
+    ref.listen(settingsStreamProvider, (previous, next) {
+      final before = previous?.value?.activeStoreId;
+      if (before != null && before != next.value?.activeStoreId) {
+        _history.clear();
+        state = state.copyWith(pending: const [], message: '');
+      }
     });
     return const VoiceSessionState();
   }
@@ -208,169 +242,612 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
       mode: VoiceSessionMode.thinking,
       transcript: _committed.isEmpty ? transcript : null,
     );
-    final parser = ref.read(intentParserProvider);
-    final validator = ref.read(commandValidatorProvider);
+    final agent = ref.read(shopAgentProvider);
+    if (agent != null && transcript.trim().length >= 2) {
+      final actions = await agent.understand(transcript, await _context());
+      if (!_active) return;
+      if (actions != null) {
+        await _apply(actions, transcript);
+        return;
+      }
+    }
+    await _applyOnDevice(transcript);
+  }
+
+  /// Works without a key or network, for simple phrases only.
+  Future<void> _applyOnDevice(String transcript) async {
     final repo = ref.read(shopRepositoryProvider);
-    final draftController = ref.read(billDraftControllerProvider.notifier);
-    final currentDraft = ref.read(billDraftControllerProvider);
+    final draft = ref.read(billDraftControllerProvider);
     final settings = await repo.getSettings();
-    final catalog = await repo.getProducts();
-
-    final command = await parser.parse(
-      transcript: transcript,
-      currentDraft: currentDraft,
-      languageCode: settings?.languageCode ?? 'en',
-    );
-
-    final outcome = validator.apply(
-      command: command,
-      draft: currentDraft,
-      catalog: catalog,
-    );
+    final command = await ref
+        .read(intentParserProvider)
+        .parse(
+          transcript: transcript,
+          currentDraft: draft,
+          languageCode: settings?.languageCode ?? 'en',
+        );
+    final outcome = ref
+        .read(commandValidatorProvider)
+        .apply(
+          command: command,
+          draft: draft,
+          catalog: await repo.getProducts(),
+        );
+    final drafts = ref.read(billDraftControllerProvider.notifier);
+    state = state.copyWith(lastCommand: command);
 
     switch (outcome) {
       case DraftUpdatedOutcome(:final draft, :final feedback):
-        draftController.replaceDraft(draft);
-        state = state.copyWith(
-          mode: VoiceSessionMode.listening,
-          message: feedback,
-          lastCommand: command,
-        );
+        drafts.replaceDraft(draft);
+        _finish(feedback);
       case NeedsClarificationOutcome(:final question, :final draft):
-        if (draft != null) draftController.replaceDraft(draft);
-        state = state.copyWith(
-          // Noise or an unclear phrase is not a question: keep listening.
-          mode: command is UnknownCommand
-              ? VoiceSessionMode.listening
-              : VoiceSessionMode.needsAnswer,
-          message: question,
-          lastCommand: command,
-        );
+        if (draft != null) drafts.replaceDraft(draft);
+        // Noise or an unclear phrase is not a question: keep listening.
+        _finish(question, asking: command is! UnknownCommand);
       case ConfirmRequestedOutcome():
-        state = state.copyWith(
-          mode: VoiceSessionMode.idle,
-          pendingNavigateTo: '/confirm',
-          lastCommand: command,
-        );
+        await _apply(const [ReviewBill()], transcript);
       case RejectRequestedOutcome():
-        state = state.copyWith(
-          mode: VoiceSessionMode.idle,
-          message: 'Cancelled',
-          pendingNavigateTo: '/counter',
-          lastCommand: command,
-        );
+        if (state.pending.isNotEmpty) {
+          await _apply(const [CancelPending()], transcript);
+        } else {
+          state = state.copyWith(
+            mode: VoiceSessionMode.idle,
+            message: 'Cancelled',
+            pendingNavigateTo: '/counter',
+          );
+        }
       case ActionCommandOutcome(:final command):
-        await _executeSideAction(command);
+        final action = switch (command) {
+          RecordExpenseCommand(:final title, :final amountPaise) => NewExpense(
+            title: title,
+            amountPaise: amountPaise,
+          ),
+          AddUdhaarCommand(:final customerName, :final amountPaise) =>
+            KhataChange(
+              customerName: customerName,
+              amountPaise: amountPaise,
+              isPayment: false,
+            ),
+          RecordPaymentCommand(:final customerName, :final amountPaise) =>
+            KhataChange(
+              customerName: customerName,
+              amountPaise: amountPaise,
+              isPayment: true,
+            ),
+          GetReportCommand() => const AskTodaySummary(),
+          GetStockCommand(:final query) => AskStock([?query]),
+          CreateOrderListCommand() => const MakeOrderList([]),
+          _ => null,
+        };
+        if (action != null) await _apply([action], transcript);
     }
   }
 
-  Future<void> _executeSideAction(VoiceCommand command) async {
+  Future<AgentContext> _context() async {
     final repo = ref.read(shopRepositoryProvider);
-    final tts = ref.read(textToSpeechProvider);
+    final draft = ref.read(billDraftControllerProvider);
+    return AgentContext(
+      products: [for (final p in await repo.getProducts()) p.name],
+      customers: [for (final c in await repo.getCustomers()) c.name],
+      billLines: [
+        for (final l in draft.lines)
+          '${l.name} ${formatQuantity(l.baseQuantity, l.unit)}',
+      ],
+      pending: [for (final p in state.pending) p.title],
+      history: List.of(_history),
+    );
+  }
 
-    switch (command) {
-      case RecordExpenseCommand(
-        :final title,
-        :final amountPaise,
-        :final category,
-      ):
-        await repo.addExpense(
-          title: title,
-          amountPaise: amountPaise,
-          category: category,
+  Future<void> _apply(List<AgentAction> actions, String transcript) async {
+    final replies = <String>[];
+    var asking = false;
+    var review = false;
+    var summary = false;
+    String? navigate;
+
+    void ask(String question) {
+      asking = true;
+      replies.add(question);
+    }
+
+    for (final action in actions) {
+      switch (action) {
+        case AddBillItems(:final items):
+          await _addToBill(items, transcript, replies.add, ask);
+        case ChangeBillItem():
+          _changeBillItem(action, replies.add, ask);
+        case SetBillPayment():
+          await _setPayment(action, replies.add, ask);
+        case ReviewBill():
+          review = true;
+        case ClearBill():
+          ref.read(billDraftControllerProvider.notifier).reset();
+          replies.add('Bill cleared');
+        case KhataChange():
+          await _proposeKhata(action, replies.add, ask);
+        case NewExpense(:final title, :final amountPaise):
+          _propose(
+            PendingExpense(name: title, amountPaise: amountPaise),
+            replaces: (p) =>
+                p is PendingExpense &&
+                p.name.toLowerCase() == title.toLowerCase(),
+          );
+          replies.add('Check and tap Save');
+        case StockIn():
+          await _proposeStock(action, replies.add, ask);
+        case AskStock(:final names):
+          replies.add(await _stockAnswer(names));
+        case AskKhata(:final customerName):
+          replies.add(await _khataAnswer(customerName));
+        case AskTodaySummary():
+          summary = true;
+        case MakeOrderList(:final items):
+          ref.read(voiceOrderItemsProvider.notifier).set(items);
+          navigate = '/stock/orders';
+        case AskBack(:final question):
+          ask(question);
+        case CancelPending():
+          if (state.pending.isEmpty) {
+            replies.add('Nothing waiting to cancel');
+          } else {
+            replies.add('Cancelled: ${state.pending.last.title}');
+            state = state.copyWith(
+              pending: state.pending.sublist(0, state.pending.length - 1),
+            );
+          }
+      }
+    }
+
+    if (review) {
+      final draft = ref.read(billDraftControllerProvider);
+      if (draft.lines.isEmpty) {
+        replies.add('No bill items yet');
+      } else if (draft.hasDoubts) {
+        ask('Answer the highlighted question first');
+      } else if (state.pending.isEmpty) {
+        navigate = '/confirm';
+      }
+    }
+
+    final reply = replies.join('\n');
+    if (actions.isNotEmpty) {
+      _history.add((
+        transcript,
+        reply.isEmpty ? 'Done' : reply,
+      ));
+      if (_history.length > 6) _history.removeAt(0);
+    }
+
+    if (summary) {
+      // Stop the mic so the spoken summary is not heard back as speech.
+      await ref.read(speechToTextProvider).stop();
+      state = state.copyWith(
+        mode: VoiceSessionMode.actionResult,
+        message: reply,
+        summaryRequestedSeq: state.summaryRequestedSeq + 1,
+      );
+      return;
+    }
+    _finish(reply, asking: asking, navigate: navigate);
+  }
+
+  void _finish(String message, {bool asking = false, String? navigate}) {
+    final listening = ref.read(speechToTextProvider).isListening;
+    state = state.copyWith(
+      mode: asking
+          ? VoiceSessionMode.needsAnswer
+          : listening
+          ? VoiceSessionMode.listening
+          : VoiceSessionMode.actionResult,
+      message: message,
+      pendingNavigateTo: navigate,
+    );
+  }
+
+  List<String> _terms(Product p) => [p.name, ...p.aliases.split(',')];
+
+  Future<void> _addToBill(
+    List<SpokenItem> spoken,
+    String transcript,
+    void Function(String) reply,
+    void Function(String) ask,
+  ) async {
+    final catalog = await ref.read(shopRepositoryProvider).getProducts();
+    final items = <ParsedItemInput>[];
+    for (final item in spoken) {
+      var quantity = item.baseQuantity;
+      var unit = item.unit;
+      var price = item.pricePaise;
+      final total = item.totalPaise;
+      if (quantity == null && total != null) {
+        // "20 rupaye ka jeera": the app works out the quantity.
+        final product = matchProduct<Product>(
+          query: item.name,
+          items: catalog,
+          termsOf: _terms,
+        )?.item;
+        if (product == null || product.sellingPricePaise <= 0) {
+          ask('How much ${item.name}?');
+          continue;
+        }
+        unit = MeasureUnit.fromKey(product.unitKey);
+        quantity = roundHalfUpDiv(
+          total * unit.factor,
+          product.sellingPricePaise,
         );
-        final msg = 'Expense saved: $title ${formatInr(amountPaise)}';
-        await tts.speak(msg);
-        state = state.copyWith(
-          mode: VoiceSessionMode.actionResult,
-          message: msg,
-          pendingNavigateTo: '/expenses',
-          lastCommand: command,
+        if (quantity <= 0) {
+          ask('How much ${item.name}?');
+          continue;
+        }
+      } else if (quantity != null && unit != null && total != null) {
+        price ??= unitCostFromAmount(
+          lineAmountPaise: total,
+          baseQuantity: quantity,
+          unit: unit,
         );
-      case AddUdhaarCommand(:final customerName, :final amountPaise):
-        final customer = await repo.findOrCreateCustomer(name: customerName);
-        await repo.recordKhataEntry(
-          customerId: customer.id,
-          entryType: 'udhaar',
-          amountPaise: amountPaise,
-          note: 'Added by voice (Demo)',
+      }
+      items.add(
+        ParsedItemInput(
+          rawName: item.name,
+          baseQuantity: quantity,
+          unit: unit,
+          unitPricePaise: price,
+        ),
+      );
+    }
+    if (items.isEmpty) return;
+
+    final outcome = ref
+        .read(commandValidatorProvider)
+        .apply(
+          command: CreateBillCommand(rawTranscript: transcript, items: items),
+          draft: ref.read(billDraftControllerProvider),
+          catalog: catalog,
         );
-        final msg = 'Udhaar added: ${customer.name} ${formatInr(amountPaise)}';
-        await tts.speak(msg);
-        state = state.copyWith(
-          mode: VoiceSessionMode.actionResult,
-          message: msg,
-          pendingNavigateTo: '/khata',
-          lastCommand: command,
-        );
-      case RecordPaymentCommand(:final customerName, :final amountPaise):
-        final customer = await repo.findOrCreateCustomer(name: customerName);
-        await repo.recordKhataEntry(
-          customerId: customer.id,
-          entryType: 'payment',
-          amountPaise: amountPaise,
-          note: 'Payment by voice (Demo)',
-        );
-        final msg = 'Payment saved: ${customer.name} ${formatInr(amountPaise)}';
-        await tts.speak(msg);
-        state = state.copyWith(
-          mode: VoiceSessionMode.actionResult,
-          message: msg,
-          pendingNavigateTo: '/khata',
-          lastCommand: command,
-        );
-      case GetReportCommand():
-        // Stop mic so speaker playback is never captured back as speech, then
-        // let ListeningScreen open Today's Summary sheet right in place.
-        await ref.read(speechToTextProvider).stop();
-        state = state.copyWith(
-          mode: VoiceSessionMode.actionResult,
-          message: '',
-          summaryRequestedSeq: state.summaryRequestedSeq + 1,
-          lastCommand: command,
-        );
-      case GetStockCommand(:final query):
-        final products = await repo.getProducts();
-        final matched = query == null
-            ? products
-                  .where((p) => p.stockBaseQty <= p.lowStockThresholdBaseQty)
-                  .toList()
-            : matchByName(
-                query: query,
-                items: products,
-                termsOf: (p) => [p.name, ...p.aliases.split(',')],
-              );
-        final summary = matched.isEmpty
-            ? 'No matching stock items found.'
-            : matched
-                  .map(
-                    (p) =>
-                        '${p.name}: ${formatQuantity(p.stockBaseQty, MeasureUnit.fromKey(p.unitKey))}',
-                  )
-                  .join(' · ');
-        await tts.speak(summary);
-        state = state.copyWith(
-          mode: VoiceSessionMode.actionResult,
-          message: summary,
-          pendingNavigateTo: '/stock',
-          lastCommand: command,
-        );
-      case CreateOrderListCommand():
-        state = state.copyWith(
-          mode: VoiceSessionMode.actionResult,
-          message: 'Opened Stock to share order list.',
-          pendingNavigateTo: '/stock',
-          lastCommand: command,
-        );
-      case AddStockCommand():
-        state = state.copyWith(
-          mode: VoiceSessionMode.actionResult,
-          message: 'Opened New Stock to review items.',
-          pendingNavigateTo: '/stock/new',
-          lastCommand: command,
-        );
+    final drafts = ref.read(billDraftControllerProvider.notifier);
+    switch (outcome) {
+      case DraftUpdatedOutcome(:final draft, :final feedback):
+        drafts.replaceDraft(draft);
+        reply(feedback);
+      case NeedsClarificationOutcome(:final question, :final draft):
+        if (draft != null) drafts.replaceDraft(draft);
+        ask(question);
       default:
         break;
+    }
+  }
+
+  void _changeBillItem(
+    ChangeBillItem change,
+    void Function(String) reply,
+    void Function(String) ask,
+  ) {
+    final item = change.item;
+    final line = matchProduct<DraftBillLine>(
+      query: item.name,
+      items: ref.read(billDraftControllerProvider).lines,
+      termsOf: (l) => [l.name],
+    )?.item;
+    if (line == null) {
+      ask('Which item on the bill: ${item.name}?');
+      return;
+    }
+    final drafts = ref.read(billDraftControllerProvider.notifier);
+    if (change.remove) {
+      drafts.removeLine(line.lineId);
+      reply('Removed ${line.name}');
+      return;
+    }
+    var quantity = item.baseQuantity;
+    if (quantity != null && item.unit != line.unit) {
+      if (item.unit != MeasureUnit.count) {
+        ask('How much ${line.name}, in ${line.unit.rateLabel}?');
+        return;
+      }
+      quantity *= line.unit.factor;
+    }
+    if (quantity != null) drafts.updateLineQuantity(line.lineId, quantity);
+    final price = item.pricePaise;
+    if (price != null) drafts.updateLinePrice(line.lineId, price);
+    reply('Updated ${line.name}');
+  }
+
+  Future<List<Customer>> _findCustomers(String name) async {
+    final all = await ref.read(shopRepositoryProvider).getCustomers();
+    final query = name.trim().toLowerCase();
+    final exact = all.where((c) => c.name.toLowerCase() == query).toList();
+    if (exact.isNotEmpty) return exact;
+    // Whole words only: "Ram" must never match "Ramesh".
+    final words = query.split(RegExp(r'\s+'));
+    return all.where((c) {
+      final own = c.name.toLowerCase().split(RegExp(r'\s+'));
+      return words.every(own.contains);
+    }).toList();
+  }
+
+  String _which(List<Customer> matches) =>
+      'Which one: ${matches.take(3).map((c) => c.name).join(' or ')}?';
+
+  Future<void> _setPayment(
+    SetBillPayment payment,
+    void Function(String) reply,
+    void Function(String) ask,
+  ) async {
+    final drafts = ref.read(billDraftControllerProvider.notifier);
+    final cash = payment.cashReceivedPaise;
+    if (cash != null) drafts.setCashReceived(cash);
+    final mode = PaymentMode.values
+        .where((m) => m.key == payment.mode)
+        .firstOrNull;
+    if (mode != null) {
+      drafts.setPaymentMode(mode);
+      reply('Payment: ${mode.label}');
+    }
+    final name = payment.customerName;
+    if (name == null) return;
+    final matches = await _findCustomers(name);
+    if (matches.length == 1) {
+      drafts.setCustomer(matches.single);
+      reply('Customer: ${matches.single.name}');
+    } else if (matches.length > 1) {
+      ask(_which(matches));
+    } else {
+      reply('$name is new: add them on the bill screen');
+    }
+  }
+
+  void _propose(
+    PendingAction action, {
+    bool Function(PendingAction)? replaces,
+  }) {
+    // A corrected sentence replaces its card instead of adding a second one.
+    state = state.copyWith(
+      pending: [
+        for (final p in state.pending)
+          if (replaces == null || !replaces(p)) p,
+        action,
+      ],
+    );
+  }
+
+  Future<void> _proposeKhata(
+    KhataChange change,
+    void Function(String) reply,
+    void Function(String) ask,
+  ) async {
+    final matches = await _findCustomers(change.customerName);
+    if (matches.length > 1) {
+      ask(_which(matches));
+      return;
+    }
+    final customer = matches.firstOrNull;
+    final name = customer?.name ?? change.customerName;
+    _propose(
+      PendingKhata(
+        customerId: customer?.id,
+        customerName: name,
+        amountPaise: change.amountPaise,
+        balancePaise: customer?.balanceDuePaise ?? 0,
+        isPayment: change.isPayment,
+      ),
+      replaces: (p) =>
+          p is PendingKhata &&
+          p.isPayment == change.isPayment &&
+          p.customerName.toLowerCase() == name.toLowerCase(),
+    );
+    reply('Check and tap Save');
+  }
+
+  Future<void> _proposeStock(
+    StockIn stock,
+    void Function(String) reply,
+    void Function(String) ask,
+  ) async {
+    final catalog = await ref.read(shopRepositoryProvider).getProducts();
+    final old = state.pending.whereType<PendingStock>().firstOrNull;
+    final lines = {
+      for (final l in old?.lines ?? const <PendingStockLine>[])
+        l.name.toLowerCase(): l,
+    };
+    var added = false;
+    for (final item in stock.items) {
+      final product = matchProduct<Product>(
+        query: item.name,
+        items: catalog,
+        termsOf: _terms,
+      )?.item;
+      final unit = product == null
+          ? item.unit ?? MeasureUnit.count
+          : MeasureUnit.fromKey(product.unitKey);
+      var quantity = item.baseQuantity;
+      if (quantity != null && item.unit != unit) {
+        quantity = item.unit == MeasureUnit.count
+            ? quantity * unit.factor
+            : null;
+      }
+      if (quantity == null) {
+        ask('How much ${product?.name ?? item.name} came in?');
+        continue;
+      }
+      final total = item.totalPaise;
+      final name = product?.name ?? item.name;
+      lines[name.toLowerCase()] = PendingStockLine(
+        productId: product?.id,
+        name: name,
+        unit: unit,
+        baseQuantity: quantity,
+        unitCostPaise:
+            item.pricePaise ??
+            (total == null
+                ? null
+                : unitCostFromAmount(
+                    lineAmountPaise: total,
+                    baseQuantity: quantity,
+                    unit: unit,
+                  )),
+      );
+      added = true;
+    }
+    if (!added) return;
+    _propose(
+      PendingStock(
+        lines: lines.values.toList(),
+        supplierName: stock.supplierName ?? old?.supplierName ?? '',
+      ),
+      replaces: (p) => p is PendingStock,
+    );
+    reply('Check and tap Save');
+  }
+
+  Future<String> _stockAnswer(List<String> names) async {
+    final products = await ref.read(shopRepositoryProvider).getProducts();
+    String line(Product p) =>
+        '${p.name}: '
+        '${formatQuantity(p.stockBaseQty, MeasureUnit.fromKey(p.unitKey))}';
+    if (names.isEmpty) {
+      final low = products
+          .where((p) => p.stockBaseQty <= p.lowStockThresholdBaseQty)
+          .toList();
+      return low.isEmpty
+          ? 'Nothing is running low'
+          : 'Running low:\n${low.map(line).join('\n')}';
+    }
+    return [
+      for (final name in names)
+        ...() {
+          final found = matchByName<Product>(
+            query: name,
+            items: products,
+            termsOf: _terms,
+          );
+          return found.isEmpty ? ['$name: not in stock list'] : found.map(line);
+        }(),
+    ].join('\n');
+  }
+
+  Future<String> _khataAnswer(String? name) async {
+    if (name == null) {
+      final due =
+          (await ref.read(shopRepositoryProvider).getCustomers())
+              .where((c) => c.balanceDuePaise > 0)
+              .toList()
+            ..sort((a, b) => b.balanceDuePaise.compareTo(a.balanceDuePaise));
+      if (due.isEmpty) return 'No udhaar is pending';
+      final total = due.fold(0, (s, c) => s + c.balanceDuePaise);
+      return 'Total udhaar ${formatInr(total)}\n'
+          '${due.take(3).map((c) => '${c.name}: ${formatInr(c.balanceDuePaise)}').join('\n')}';
+    }
+    final matches = await _findCustomers(name);
+    if (matches.isEmpty) return 'No customer named $name';
+    return matches
+        .take(3)
+        .map((c) => '${c.name}: ${formatInr(c.balanceDuePaise)} due')
+        .join('\n');
+  }
+
+  void dismissPending(String id) {
+    state = state.copyWith(
+      pending: state.pending.where((p) => p.id != id).toList(),
+    );
+  }
+
+  /// Saves one card. It leaves the list first, so a second tap does nothing.
+  Future<void> confirmPending(String id) async {
+    final action = state.pending.where((p) => p.id == id).firstOrNull;
+    if (action == null) return;
+    dismissPending(id);
+    try {
+      await _save(action);
+      _history.add(('(tapped Save)', 'Saved: ${action.title}'));
+      if (_history.length > 6) _history.removeAt(0);
+      state = state.copyWith(message: 'Saved: ${action.title}');
+    } catch (e) {
+      AppLogger.warn('VoiceSession', 'Save failed: ${e.runtimeType}');
+      state = state.copyWith(
+        pending: [...state.pending, action],
+        message: e is ValidationError ? e.message : 'Could not save. Try again.',
+      );
+    }
+  }
+
+  Future<void> _save(PendingAction action) async {
+    final repo = ref.read(shopRepositoryProvider);
+    final isDemo = (await repo.getSettings())?.demoMode ?? false;
+    switch (action) {
+      case PendingExpense(:final name, :final amountPaise):
+        await repo.addExpense(
+          title: name,
+          amountPaise: amountPaise,
+          category: 'Shop',
+          isDemo: isDemo,
+        );
+      case PendingKhata():
+        await ref.read(appDatabaseProvider).transaction(() async {
+          var customerId = action.customerId;
+          customerId ??= (await _findCustomers(action.customerName))
+              .firstOrNull
+              ?.id;
+          customerId ??= (await repo.createCustomer(
+            name: action.customerName,
+            isDemo: isDemo,
+          )).id;
+          await repo.recordKhataEntry(
+            customerId: customerId,
+            entryType: action.isPayment ? 'payment' : 'udhaar',
+            amountPaise: action.amountPaise,
+            note: 'Added by voice',
+            idempotencyKey: action.id,
+          );
+        });
+      case PendingStock():
+        await ref.read(appDatabaseProvider).transaction(() async {
+          final priced = <StockItemInput>[];
+          final unpriced = <UnpricedStockInput>[];
+          for (final line in action.lines) {
+            final productId =
+                line.productId ??
+                (await repo.upsertProduct(
+                  name: line.name,
+                  unit: line.unit,
+                  sellingPricePaise: 0,
+                  isDemo: isDemo,
+                )).id;
+            final cost = line.unitCostPaise;
+            if (cost != null &&
+                calculateLinePaise(
+                      baseQuantity: line.baseQuantity,
+                      ratePaise: cost,
+                      unit: line.unit,
+                    ) >
+                    0) {
+              priced.add(
+                StockItemInput(
+                  productId: productId,
+                  productName: line.name,
+                  unit: line.unit,
+                  baseQuantity: line.baseQuantity,
+                  unitCostPaise: cost,
+                ),
+              );
+            } else {
+              unpriced.add(
+                UnpricedStockInput(
+                  productId: productId,
+                  baseQuantity: line.baseQuantity,
+                ),
+              );
+            }
+          }
+          await repo.receiveStock(
+            idempotencyKey: 'voice-${action.id}',
+            supplierName: action.supplierName.isEmpty
+                ? 'Voice entry'
+                : action.supplierName,
+            priced: priced,
+            unpriced: unpriced,
+            isDemo: isDemo,
+          );
+        });
     }
   }
 }

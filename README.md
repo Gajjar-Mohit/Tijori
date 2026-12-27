@@ -10,7 +10,7 @@ Offline-first, voice-powered billing, stock, and khata app for Indian kirana and
 
 ## Sarvam AI Integration
 - **Saaras v4 (`saaras:v4`)** — Live realtime WebSocket streaming Speech-to-Text with client-side VAD silence gating (`lib/data/sarvam/sarvam_stt_service.dart`, `lib/core/voice/sarvam_vad_gate.dart`).
-- **Sarvam 105B (`sarvam-105b-conversations`)** — Structured tool-calling intent parsing fallback when deterministic local parsing cannot resolve an utterance (`lib/data/sarvam/sarvam_intent_parser.dart`, `lib/core/voice/sarvam_tool_call.dart`).
+- **Sarvam 105B (`sarvam-105b-conversations`)** — One voice brain for billing, udhaar, payments, expenses, stock and questions, using tool calls. The app validates them, does all arithmetic and asks for a tap before money or stock changes (`lib/core/voice/shop_agent.dart`, `lib/data/sarvam/sarvam_shop_agent.dart`). Product and customer names are sent with each request.
 - **Bulbul v4 Flash (`bulbul:v4-flash`)** — Spoken daily summary playback built from deterministic templates (zero LLM tokens) with SHA-256 on-device audio caching (`lib/data/sarvam/sarvam_summary_speaker.dart`, `lib/core/hisaab/day_report.dart`).
 - **Document AI Extract (`/doc-ai/v1/job/extract`)** — Supplier bill, handwritten mixed-script parchi, PDF, and Word (`.docx`) stock extraction with review screen and free on-device Excel (`.xlsx`) / CSV import (`lib/data/sarvam/sarvam_document_reader.dart`, `lib/core/stock/table_import.dart`).
 - All model outputs pass through validation or shopkeeper review before touching any database state. Arithmetic and pricing stay strictly in local integer code.

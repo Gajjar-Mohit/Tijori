@@ -7,7 +7,9 @@ import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
 import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/units/units.dart';
+import '../../../core/voice/shop_agent.dart';
 import '../../../l10n/app_localizations.dart';
+import '../../voice/application/voice_session_controller.dart';
 
 class _OrderRow {
   _OrderRow({
@@ -44,6 +46,24 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
   void dispose() {
     _nameCtrl.dispose();
     super.dispose();
+  }
+
+  /// Puts dictated items on the list, replacing a low-stock suggestion.
+  void _addSpoken(List<SpokenItem> items) {
+    for (final item in items) {
+      final unit = item.unit ?? MeasureUnit.count;
+      _rows.removeWhere(
+        (r) => r.name.toLowerCase() == item.name.toLowerCase(),
+      );
+      _rows.add(
+        _OrderRow(
+          name: item.name,
+          unit: unit,
+          orderQtyBase:
+              item.baseQuantity ?? (unit == MeasureUnit.count ? 10 : 10000),
+        ),
+      );
+    }
   }
 
   void _addManualItem() {
@@ -108,6 +128,7 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
         );
       }
       _initialized = true;
+      _addSpoken(ref.read(voiceOrderItemsProvider));
     }
 
     return Scaffold(

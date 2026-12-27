@@ -19,6 +19,7 @@ import '../../../shared/widgets/voice_dial.dart';
 import '../../billing/application/bill_draft_controller.dart';
 import '../../billing/domain/bill_draft.dart';
 import '../../hisaab/presentation/spoken_summary_sheet.dart';
+import '../application/pending_action.dart';
 import '../application/voice_session_controller.dart';
 import 'voice_debug_panel.dart';
 
@@ -255,6 +256,9 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
                       ),
                     ),
 
+                  for (final action in session.pending)
+                    _PendingCard(action: action),
+
                   const SizedBox(height: TijoriSpacing.md),
 
                   if (isNoisy)
@@ -344,6 +348,13 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
                             .read(voiceSessionControllerProvider.notifier)
                             .stopListening();
                         if (!context.mounted) return;
+                        // Stay while a card still waits for a tap.
+                        if (ref
+                            .read(voiceSessionControllerProvider)
+                            .pending
+                            .isNotEmpty) {
+                          return;
+                        }
                         // Read again: the last phrase may have just been added.
                         if (ref
                             .read(billDraftControllerProvider)
@@ -456,6 +467,47 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _PendingCard extends ConsumerWidget {
+  const _PendingCard({required this.action});
+
+  final PendingAction action;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final session = ref.read(voiceSessionControllerProvider.notifier);
+    return Card(
+      key: ValueKey(action.id),
+      margin: const EdgeInsets.only(top: TijoriSpacing.sm),
+      child: Padding(
+        padding: const EdgeInsets.all(TijoriSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(action.title, style: TijoriText.titleMd(context)),
+            const SizedBox(height: TijoriSpacing.xs),
+            Text(action.detail, style: TijoriText.body(context)),
+            const SizedBox(height: TijoriSpacing.sm),
+            Row(
+              children: [
+                TextButton(
+                  onPressed: () => session.dismissPending(action.id),
+                  child: const Text('Cancel'),
+                ),
+                const Spacer(),
+                ElevatedButton(
+                  onPressed: () => session.confirmPending(action.id),
+                  child: Text(l10n.save),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
