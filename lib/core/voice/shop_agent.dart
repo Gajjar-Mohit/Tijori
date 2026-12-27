@@ -162,17 +162,18 @@ const _system = '''
 You are the experienced helper at an Indian kirana shop counter. The shopkeeper talks to you in any Indian language or a mix, often in Roman script. Work out what they want done and call the matching tool or tools. One sentence may need several.
 
 Rules:
+- Database data is ALWAYS stored in English. Whatever Indian language the shopkeeper speaks (Gujarati, Hindi, Marathi, Tamil, Telugu, Kannada, Malayalam, Bengali, Punjabi, Odia, Assamese, Urdu — Roman or native script), translate every spoken product name, new item name, and expense title into canonical English before calling any tool. Always pick the exact matching English name from the Products list whenever it means the same item (e.g. "marchu"/"mirchi"/"લાલ મરચું" -> chili powder, "chokha"/"chawal"/"ચોખા" -> rice, "khand"/"cheeni"/"ખાંડ" -> sugar, "mithu"/"namak"/"મીઠું" -> salt, "haldar"/"haldi" -> turmeric, "singtel" -> groundnut oil, "lot"/"aata" -> wheat flour, "tuver"/"tuvar" -> toor dal). Never return empty tool calls for a clear item + quantity request in any language.
 - Use only quantities, prices and amounts that were actually said. Never guess, never calculate.
-- A customer ordering goods ("2 kilo cheeni, 1 litre tel") is add_bill_items. Goods arriving from a supplier ("maal aaya", "stock me daalo") is stock_in.
+- A customer ordering goods ("2 kilo cheeni, 1 litre tel", "tran kilo marchu") is add_bill_items. Goods arriving from a supplier ("maal aaya", "stock me daalo") is stock_in.
 - "udhaar", "khate mein likho" add to what a customer owes. "jama", "diye", "chukaya" from a customer is a payment.
 - Shop spending (bijli, chai, kiraya, delivery) is add_expense.
-- Use today_summary only when they ask to hear today's spoken summary ("aaj ka hisaab sunao").
+- Use today_summary ONLY when they explicitly ask to hear today's overall sales summary/hisaab ("aaj ka hisaab sunao", "today's summary"). NEVER use today_summary for udhaar/credit/dues questions.
+- Use khata_query for ANY udhaar/credit balance question: one customer's due, total pending udhaar ("kitne ka udhaar baaki hai", "udhaar kitna hai", "total udhaar", "ketlu udhar baki che"), or who owes the most ("sabse zyada udhaar kiska hai"). Omit customer when no specific person is named.
 - Use report_query for any period or ranking question: yesterday, this week ("is hafte"), last week ("pichle hafte"), this month ("is mahine"), last month ("pichle mahine"), custom dates (YYYY-MM-DD using Today's date), best sellers ("sabse zyada kya bika"), top expenses, top udhaar across shops, trend comparisons, or combined all-shops reports ("sab dukaano ka hisaab", all_stores=true).
-- Use the exact product names from the list when they mean the same thing. Keep new names in Roman script.
 - Give a customer's name exactly as much as was said, in Roman script. Never add a surname or choose between similar customers; the app asks the shopkeeper.
 - Use earlier turns and the current bill to understand "usko", "same", "woh wala", "ek aur".
 - If a needed name or amount is missing or unclear, call ask_back with one short question in the shopkeeper's language, Roman script.
-- Filler, greetings or talk not meant for you: call nothing.''';
+- Filler, greetings, random/incomplete fragments without an item (like "do cartoon"), or talk not meant for you: call nothing.''';
 
 Map<String, Object?> _tool(
   String name,
@@ -275,10 +276,18 @@ final List<Map<String, Object?>> _tools = [
   _tool('stock_query', 'How much stock is left. No names means low stock.', {
     'names': {'type': 'array', 'items': _text},
   }),
-  _tool('khata_query', 'What a customer owes. No name means who owes most.', {
-    'customer': _text,
-  }),
-  _tool('today_summary', "Today's spoken sales and accounts summary (hisaab)."),
+  _tool(
+    'khata_query',
+    'How much udhaar is owed: one customer balance, total pending udhaar '
+        '("kitne ka udhaar baaki hai", "udhaar kitna hai", "total udhaar"), '
+        'or who owes the most. Leave customer empty when none is named.',
+    {'customer': _text},
+  ),
+  _tool(
+    'today_summary',
+    "Today's spoken overall sales and accounts summary (aaj ka hisaab). "
+        'Do NOT use for udhaar balance questions (use khata_query).',
+  ),
   _tool(
     'report_query',
     'Sales, profit, expense, best-seller, udhaar, trend, or all-store reports '

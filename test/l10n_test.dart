@@ -28,7 +28,8 @@ void main() {
         );
         expect(
           CatalogLocalizer.productName(l10n, 'Custom Biscuit'),
-          'Custom Biscuit',
+          lang.code == 'en' ? 'Custom Biscuit' : isNot('Custom Biscuit'),
+          reason: 'Custom product localization mismatch for ${lang.code}',
         );
       }
     },

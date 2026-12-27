@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
+import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/money/money.dart';
 import '../../../core/units/units.dart';
 import '../../../data/database/app_database.dart';
+import '../../../l10n/app_localizations.dart';
 import 'intake_row.dart';
 
 /// Lets the shopkeeper correct one row. Changes apply only on "Confirm".
@@ -107,6 +109,7 @@ class _IntakeRowEditorState extends State<IntakeRowEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final hint = widget.row.line.hint ?? widget.row.line.rawText;
     return Padding(
       padding: EdgeInsets.only(
@@ -119,7 +122,10 @@ class _IntakeRowEditorState extends State<IntakeRowEditor> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(widget.row.name, style: TijoriText.titleMd(context)),
+            Text(
+              CatalogLocalizer.productName(l10n, widget.row.name),
+              style: TijoriText.titleMd(context),
+            ),
             if (hint != null && hint != widget.row.name) ...[
               const SizedBox(height: TijoriSpacing.xs),
               Text(hint, style: TijoriText.labelSm(context)),
@@ -146,7 +152,10 @@ class _IntakeRowEditorState extends State<IntakeRowEditor> {
                   child: Text('+ Add as new product'),
                 ),
                 for (final p in widget.catalog)
-                  DropdownMenuItem(value: p.id, child: Text(p.name)),
+                  DropdownMenuItem(
+                    value: p.id,
+                    child: Text(CatalogLocalizer.productName(l10n, p.name)),
+                  ),
               ],
               onChanged: (id) =>
                   _choose(widget.catalog.where((p) => p.id == id).firstOrNull),

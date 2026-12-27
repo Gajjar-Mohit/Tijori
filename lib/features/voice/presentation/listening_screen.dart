@@ -51,7 +51,7 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctrl = ref.read(voiceSessionControllerProvider.notifier);
       final scenarioId = widget.initialScenarioId;
-      if (scenarioId != null) {
+      if (scenarioId != null && ref.read(speechToTextProvider).isDemo) {
         final match = kFakeVoiceScenarios.where((s) => s.id == scenarioId);
         if (match.isNotEmpty) {
           ctrl.runScenario(match.first);
@@ -76,20 +76,26 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen>
       final choices = ref.read(voiceSessionControllerProvider).choices;
       if (choices.isEmpty) break;
       final choice = choices.first;
+      if (!mounted) break;
+      final choiceL10n = AppLocalizations.of(context)!;
+      final choiceName = CatalogLocalizer.customerName(
+        choiceL10n,
+        choice.spokenName,
+      );
       // (true, null) is "new customer"; a null result is cancel.
       final picked = await showDialog<(bool, Customer?)>(
         context: context,
         barrierDismissible: false,
         builder: (dialog) => SimpleDialog(
-          title: Text('Which ${choice.spokenName}?'),
+          title: Text('$choiceName?'),
           children: [
             for (final c in choice.matches)
               ListTile(
-                title: Text(c.name),
+                title: Text(CatalogLocalizer.customerName(choiceL10n, c.name)),
                 subtitle: Text(
                   [
                     if ((c.phone ?? '').isNotEmpty) c.phone!,
-                    '${formatInr(c.balanceDuePaise)} due',
+                    '${formatInr(c.balanceDuePaise)} ${choiceL10n.udhaar}',
                   ].join(' · '),
                 ),
                 onTap: () => Navigator.pop(dialog, (true, c)),
@@ -97,12 +103,12 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen>
             if (choice.canAddNew)
               ListTile(
                 leading: const Icon(Icons.person_add_alt_1_rounded),
-                title: Text('New customer "${choice.spokenName}"'),
+                title: Text('${choiceL10n.customerName}: "$choiceName"'),
                 onTap: () => Navigator.pop(dialog, (true, null)),
               ),
             TextButton(
               onPressed: () => Navigator.pop(dialog),
-              child: const Text('Cancel'),
+              child: Text(choiceL10n.cancel),
             ),
           ],
         ),
@@ -188,7 +194,11 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen>
       _ => l10n.listening,
     };
 
-    final badgeText = session.micPaused ? 'Mic paused' : modeText;
+    final badgeText = session.micPaused
+        ? 'Mic paused'
+        : session.unrecognized
+        ? 'Not understood'
+        : modeText;
 
     final dialState = session.micPaused
         ? VoiceDialState.idle
@@ -231,12 +241,18 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen>
                                 vertical: TijoriSpacing.xs,
                               ),
                               decoration: BoxDecoration(
-                                color: (isNoisy || needsAnswer)
+                                color:
+                                    (isNoisy ||
+                                        needsAnswer ||
+                                        session.unrecognized)
                                     ? TijoriColors.warningSurface
                                     : TijoriColors.surface,
                                 borderRadius: TijoriRadius.fullAll,
                                 border: Border.all(
-                                  color: (isNoisy || needsAnswer)
+                                  color:
+                                      (isNoisy ||
+                                          needsAnswer ||
+                                          session.unrecognized)
                                       ? TijoriColors.warningBorder
                                       : TijoriColors.hairline,
                                 ),
@@ -382,10 +398,10 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen>
                   if (!isNoisy && session.message.isNotEmpty) ...[
                     const SizedBox(height: TijoriSpacing.sm),
                     Text(
-                      session.message,
+                      CatalogLocalizer.displayText(l10n, session.message),
                       textAlign: TextAlign.center,
                       style: TijoriText.labelMd(context).copyWith(
-                        color: needsAnswer
+                        color: (needsAnswer || session.unrecognized)
                             ? TijoriColors.primary
                             : TijoriColors.success,
                       ),
@@ -451,8 +467,10 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen>
                             .lines
                             .isNotEmpty) {
                           context.pushReplacement('/confirm');
-                        } else if (isSttDemo) {
+                        } else if (context.canPop()) {
                           context.pop();
+                        } else {
+                          context.go('/counter');
                         }
                       },
                       icon: const Icon(Icons.stop_circle_outlined),
@@ -579,15 +597,21 @@ class _PendingCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(action.title, style: TijoriText.titleMd(context)),
+            Text(
+              CatalogLocalizer.displayText(l10n, action.title),
+              style: TijoriText.titleMd(context),
+            ),
             const SizedBox(height: TijoriSpacing.xs),
-            Text(action.detail, style: TijoriText.body(context)),
+            Text(
+              CatalogLocalizer.displayText(l10n, action.detail),
+              style: TijoriText.body(context),
+            ),
             const SizedBox(height: TijoriSpacing.sm),
             Row(
               children: [
                 TextButton(
                   onPressed: () => session.dismissPending(action.id),
-                  child: const Text('Cancel'),
+                  child: Text(l10n.cancel),
                 ),
                 const Spacer(),
                 ElevatedButton(
@@ -787,6 +811,7 @@ class _VoiceReportCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final pct = report.salesChangePercent;
     final primaryAmount = switch (metric) {
       ReportMetric.profit => report.profitPaise,
@@ -828,7 +853,7 @@ class _VoiceReportCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      '${report.range.label} · ${report.scopeLabel}',
+                      '${CatalogLocalizer.displayText(l10n, report.range.label)} · ${CatalogLocalizer.displayText(l10n, report.scopeLabel)}',
                       style: TijoriText.labelMd(context)
                           .copyWith(color: TijoriColors.muted),
                     ),
@@ -875,7 +900,7 @@ class _VoiceReportCard extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          row.label,
+                          CatalogLocalizer.displayText(l10n, row.label),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TijoriText.labelMd(context),
@@ -937,7 +962,7 @@ class _VoiceReportCard extends StatelessWidget {
                 child: TextButton.icon(
                   onPressed: onOpenHisaab,
                   icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                  label: const Text('Open Hisaab'),
+                  label: Text(l10n.navHisaab),
                 ),
               ),
             ],

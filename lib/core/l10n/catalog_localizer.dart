@@ -1,12 +1,19 @@
 import '../../l10n/app_localizations.dart';
+import 'indic_transliterator.dart';
 
 /// Translates known demo seed data, starter catalog items, ASR aliases, and
-/// ledger labels offline using ARB strings + compact locale dictionaries.
+/// ledger labels offline using ARB strings + compact locale dictionaries, and
+/// transliterates any remaining custom Latin/English names into the selected
+/// Indian language's native script via [IndicTransliterator].
 ///
-/// Canonical English stays in SQLite/Supabase; custom user-typed names stay
-/// intact while every known item, category, payment mode, and note renders
+/// Canonical English stays in SQLite/Supabase; display text renders
 /// immediately in the selected Indian language (zero network/AI calls).
 abstract final class CatalogLocalizer {
+  /// Translates/transliterates any user-entered text for display in [l10n].
+  static String displayText(AppLocalizations l10n, String rawText) {
+    return IndicTransliterator.transliterate(l10n.localeName, rawText);
+  }
+
   static String productName(AppLocalizations l10n, String rawName) {
     final key = rawName.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
 
@@ -38,14 +45,14 @@ abstract final class CatalogLocalizer {
       final hit = map[key];
       if (hit != null) return hit;
     }
-    return rawName;
+    return IndicTransliterator.transliterate(l10n.localeName, rawName);
   }
 
   static String shopName(AppLocalizations l10n, String rawName) {
     if (rawName.trim() == 'Shree Ganesh Kirana') {
       return l10n.demoShopName;
     }
-    return rawName;
+    return IndicTransliterator.transliterate(l10n.localeName, rawName);
   }
 
   static String customerName(AppLocalizations l10n, String rawName) {
@@ -53,7 +60,7 @@ abstract final class CatalogLocalizer {
       'ramesh patel' => l10n.custRameshPatel,
       'meena shah' => l10n.custMeenaShah,
       'iqbal bhai' => l10n.custIqbalBhai,
-      _ => rawName,
+      _ => IndicTransliterator.transliterate(l10n.localeName, rawName),
     };
   }
 
@@ -63,7 +70,7 @@ abstract final class CatalogLocalizer {
       'stationery' => l10n.storeStationery,
       'general' => l10n.storeGeneral,
       'medical' => l10n.storeMedical,
-      _ => categoryKey,
+      _ => IndicTransliterator.transliterate(l10n.localeName, categoryKey),
     };
   }
 
@@ -83,7 +90,7 @@ abstract final class CatalogLocalizer {
       'packaging' => l10n.catPackaging,
       'wages' => l10n.catWages,
       'utility' => l10n.catUtility,
-      _ => rawCategory,
+      _ => IndicTransliterator.transliterate(l10n.localeName, rawCategory),
     };
   }
 
@@ -92,7 +99,7 @@ abstract final class CatalogLocalizer {
       'transport / tempo' => l10n.expTransportTempo,
       'chai & snacks' => l10n.expChaiSnacks,
       'carry bags' => l10n.expCarryBags,
-      _ => rawTitle,
+      _ => IndicTransliterator.transliterate(l10n.localeName, rawTitle),
     };
   }
 
@@ -127,7 +134,7 @@ abstract final class CatalogLocalizer {
     }
     if (lower.startsWith('added by voice')) return words['voice_udhaar']!;
     if (lower.startsWith('payment by voice')) return words['voice_payment']!;
-    return trimmed;
+    return IndicTransliterator.transliterate(l10n.localeName, trimmed);
   }
 
   static String scenarioLabel(

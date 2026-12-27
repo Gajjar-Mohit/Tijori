@@ -61,6 +61,7 @@ class VoiceSessionState {
     this.report,
     this.reportMetric = ReportMetric.overview,
     this.reportSortByQty = false,
+    this.unrecognized = false,
   });
 
   final VoiceSessionMode mode;
@@ -88,6 +89,10 @@ class VoiceSessionState {
   final ReportMetric reportMetric;
   final bool reportSortByQty;
 
+  /// True when the last utterance was random/filler/unrecognized so the UI
+  /// shows a subtle "Not understood" hint instead of silence or green text.
+  final bool unrecognized;
+
   VoiceSessionState copyWith({
     VoiceSessionMode? mode,
     String? transcript,
@@ -103,6 +108,7 @@ class VoiceSessionState {
     bool clearReport = false,
     ReportMetric? reportMetric,
     bool? reportSortByQty,
+    bool? unrecognized,
   }) {
     return VoiceSessionState(
       mode: mode ?? this.mode,
@@ -119,6 +125,7 @@ class VoiceSessionState {
       report: clearReport ? null : (report ?? this.report),
       reportMetric: reportMetric ?? this.reportMetric,
       reportSortByQty: reportSortByQty ?? this.reportSortByQty,
+      unrecognized: unrecognized ?? this.unrecognized,
     );
   }
 }
@@ -136,6 +143,7 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
   final List<(String, String)> _history = [];
   Future<void>? _stopping;
   bool _resume = false;
+  int _unrecognizedStreak = 0;
 
   @override
   VoiceSessionState build() {
@@ -192,6 +200,7 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
 
   Future<void> startListening() async {
     _resume = false;
+    _unrecognizedStreak = 0;
     // A connection that is still closing would swallow the new start.
     await _stopping;
     final stt = ref.read(speechToTextProvider);
@@ -204,6 +213,7 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
       message: '',
       clearNavigation: true,
       micPaused: false,
+      unrecognized: false,
     );
     await stt.start();
   }
@@ -318,24 +328,154 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
   }
 
   Future<void> handleFinalTranscript(String transcript) async {
+    final trimmed = transcript.trim();
     state = state.copyWith(
       mode: VoiceSessionMode.thinking,
-      transcript: _committed.isEmpty ? transcript : null,
+      transcript: _committed.isEmpty ? trimmed : null,
+      unrecognized: false,
     );
+    // Avoid spending Sarvam LLM tokens on pure filler/noise fragments.
+    if (_isTrivialFiller(trimmed)) {
+      _handleUnrecognized(trimmed);
+      return;
+    }
+    // Route unambiguous "how much udhaar is pending?" queries deterministically
+    // so they never open Today's Summary and waste zero LLM tokens.
+    if (_isTotalUdhaarQuery(trimmed)) {
+      await _apply(const [AskKhata(null)], trimmed);
+      return;
+    }
     final agent = ref.read(shopAgentProvider);
-    if (agent != null && transcript.trim().length >= 2) {
-      final actions = await agent.understand(transcript, await _context());
+    if (agent != null && trimmed.length >= 2) {
+      final actions = await agent.understand(trimmed, await _context());
       if (!_active) return;
       if (actions != null) {
-        await _apply(actions, transcript);
+        if (actions.isEmpty) {
+          // Give the zero-token local parser a chance for simple regional
+          // commands (e.g. "Tran kilo marchu.") before showing feedback.
+          await _applyOnDevice(trimmed, fallbackAfterEmptyAgent: true);
+          return;
+        }
+        await _apply(actions, trimmed);
         return;
       }
     }
-    await _applyOnDevice(transcript);
+    await _applyOnDevice(trimmed);
+  }
+
+  static const Set<String> _pureFillers = {
+    'hi',
+    'hello',
+    'hey',
+    'hmm',
+    'hm',
+    'uh',
+    'um',
+    'umm',
+    'ah',
+    'oh',
+    'acha',
+    'achha',
+    'ok',
+    'okay',
+    'theek hai',
+    'thik hai',
+    'bye',
+    'thanks',
+    'thank you',
+    'namaste',
+  };
+
+  bool _isTrivialFiller(String text) {
+    final normalized = text
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9\s\u0900-\u0DFF]'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (normalized.length < 2) return true;
+    if (_pureFillers.contains(normalized)) return true;
+    return false;
+  }
+
+  bool _isUdhaarBalanceTranscript(String text) {
+    final lower = text.toLowerCase();
+    final mentionsUdhaar =
+        lower.contains('udhaar') ||
+        lower.contains('udhar') ||
+        lower.contains('उधार') ||
+        lower.contains('ઉધાર') ||
+        lower.contains('baaki') ||
+        lower.contains('baki') ||
+        lower.contains('बाकी') ||
+        lower.contains('બાકી') ||
+        lower.contains('dues');
+    final mentionsSummary =
+        lower.contains('hisaab') ||
+        lower.contains('hisab') ||
+        lower.contains('summary') ||
+        lower.contains('report') ||
+        lower.contains('bikri') ||
+        lower.contains('sale') ||
+        lower.contains('हिसाब') ||
+        lower.contains('હિસાબ');
+    return mentionsUdhaar && !mentionsSummary;
+  }
+
+  bool _isTotalUdhaarQuery(String text) {
+    final lower = text.trim().toLowerCase();
+    if (!_isUdhaarBalanceTranscript(lower)) return false;
+    // Ignore entries that carry a rupee amount (e.g. "Ramesh 200 udhaar").
+    if (RegExp(r'\d').hasMatch(lower)) return false;
+    // Let customer-specific queries like "Suresh ka udhaar kitna hai" go to
+    // the agent so it picks AskKhata("Suresh").
+    if (RegExp(
+      r'^(?!kitn|ketl|total|sabse|kisk|kon|aaj|is|koi|all|pura|kul)\w+\s+(?:ka|ki|ke|no|ni|nu)\s+(?:udhaar|udhar|baaki|baki)',
+    ).hasMatch(lower)) {
+      return false;
+    }
+    return lower.contains('kitn') ||
+        lower.contains('ketl') ||
+        lower.contains('total') ||
+        lower.contains('how much') ||
+        lower.contains('pending') ||
+        lower.contains('kiska') ||
+        lower.contains('koni') ||
+        lower.contains('who') ||
+        lower.contains('baaki hai') ||
+        lower.contains('baki hai') ||
+        lower.contains('baki che') ||
+        lower.contains('baaki che') ||
+        lower.contains('बाकी है') ||
+        lower.contains('બાકી છે');
+  }
+
+  void _handleUnrecognized(String transcript) {
+    _unrecognizedStreak += 1;
+    final clean = transcript.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final baseMsg = clean.isEmpty
+        ? 'Didn\'t catch a command. Try "2 kg sugar", "Ramesh 200 udhaar", or "today\'s summary".'
+        : 'Didn\'t understand "$clean". Try "2 kg sugar", "Ramesh 200 udhaar", or "today\'s summary".';
+    final shouldPause = _unrecognizedStreak >= 2;
+    if (shouldPause) pauseForInput();
+    final message = shouldPause
+        ? '$baseMsg\nMic paused to save credits — tap the mic to try again.'
+        : baseMsg;
+    final listening =
+        ref.read(speechToTextProvider).isListening && !shouldPause;
+    state = state.copyWith(
+      mode: listening
+          ? VoiceSessionMode.listening
+          : VoiceSessionMode.actionResult,
+      message: message,
+      unrecognized: true,
+    );
   }
 
   /// Works without a key or network, for simple phrases only.
-  Future<void> _applyOnDevice(String transcript) async {
+  Future<void> _applyOnDevice(
+    String transcript, {
+    bool fallbackAfterEmptyAgent = false,
+  }) async {
     final offlineReport = _matchLocalReportQuery(transcript);
     if (offlineReport != null) {
       await _apply([offlineReport], transcript);
@@ -351,6 +491,17 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
           currentDraft: draft,
           languageCode: settings?.languageCode ?? 'en',
         );
+    if (command is UnknownCommand) {
+      _handleUnrecognized(transcript);
+      return;
+    }
+    if (fallbackAfterEmptyAgent &&
+        command is ConfirmCommand &&
+        state.pending.isEmpty &&
+        draft.lines.isEmpty) {
+      _handleUnrecognized(transcript);
+      return;
+    }
     final outcome = ref
         .read(commandValidatorProvider)
         .apply(
@@ -363,15 +514,21 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
 
     switch (outcome) {
       case DraftUpdatedOutcome(:final draft, :final feedback):
+        _unrecognizedStreak = 0;
         drafts.replaceDraft(draft);
         _finish(feedback);
       case NeedsClarificationOutcome(:final question, :final draft):
-        if (draft != null) drafts.replaceDraft(draft);
+        if (draft != null) {
+          _unrecognizedStreak = 0;
+          drafts.replaceDraft(draft);
+        }
         // Noise or an unclear phrase is not a question: keep listening.
         _finish(question, asking: command is! UnknownCommand);
       case ConfirmRequestedOutcome():
+        _unrecognizedStreak = 0;
         await _apply(const [ReviewBill()], transcript);
       case RejectRequestedOutcome():
+        _unrecognizedStreak = 0;
         if (state.pending.isNotEmpty) {
           await _apply(const [CancelPending()], transcript);
         } else {
@@ -379,9 +536,11 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
             mode: VoiceSessionMode.idle,
             message: 'Cancelled',
             pendingNavigateTo: '/counter',
+            unrecognized: false,
           );
         }
       case ActionCommandOutcome(:final command):
+        _unrecognizedStreak = 0;
         final action = switch (command) {
           RecordExpenseCommand(:final title, :final amountPaise) => NewExpense(
             title: title,
@@ -508,6 +667,11 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
   }
 
   Future<void> _apply(List<AgentAction> actions, String transcript) async {
+    if (actions.isEmpty) {
+      _handleUnrecognized(transcript);
+      return;
+    }
+    _unrecognizedStreak = 0;
     final replies = <String>[];
     var asking = false;
     var review = false;
@@ -519,7 +683,12 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
       replies.add(question);
     }
 
-    for (final action in actions) {
+    for (final rawAction in actions) {
+      // Never let a misclassified udhaar balance question pop up Today's Summary.
+      final action =
+          rawAction is AskTodaySummary && _isUdhaarBalanceTranscript(transcript)
+          ? const AskKhata(null)
+          : rawAction;
       switch (action) {
         case AddBillItems(:final items):
           await _addToBill(items, transcript, replies.add, ask);
@@ -613,6 +782,7 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
         mode: VoiceSessionMode.actionResult,
         message: reply,
         summaryRequestedSeq: state.summaryRequestedSeq + 1,
+        unrecognized: false,
       );
       return;
     }
@@ -632,10 +802,17 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
           : VoiceSessionMode.actionResult,
       message: message,
       pendingNavigateTo: navigate,
+      unrecognized: false,
     );
   }
 
-  List<String> _terms(Product p) => [p.name, ...p.aliases.split(',')];
+  List<String> _terms(Product p) {
+    final raw = [
+      p.name,
+      ...p.aliases.split(',').where((e) => e.trim().isNotEmpty),
+    ];
+    return [...raw, ...commonScriptAliasesFor(raw)];
+  }
 
   Future<void> _addToBill(
     List<SpokenItem> spoken,
@@ -903,11 +1080,18 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
     };
     var added = false;
     for (final item in stock.items) {
-      final product = matchProduct<Product>(
-        query: item.name,
-        items: catalog,
-        termsOf: _terms,
-      )?.item;
+      final englishName = translateSpokenItemToEnglish(item.name);
+      final product =
+          matchProduct<Product>(
+            query: item.name,
+            items: catalog,
+            termsOf: _terms,
+          )?.item ??
+          matchProduct<Product>(
+            query: englishName,
+            items: catalog,
+            termsOf: _terms,
+          )?.item;
       final unit = product == null
           ? item.unit ?? MeasureUnit.count
           : MeasureUnit.fromKey(product.unitKey);
@@ -918,11 +1102,15 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
             : null;
       }
       if (quantity == null) {
-        ask('How much ${product?.name ?? item.name} came in?');
+        ask('How much ${product?.name ?? englishName} came in?');
         continue;
       }
       final total = item.totalPaise;
-      final name = product?.name ?? item.name;
+      final name =
+          product?.name ??
+          (englishName.isEmpty
+              ? item.name
+              : englishName[0].toUpperCase() + englishName.substring(1));
       lines[name.toLowerCase()] = PendingStockLine(
         productId: product?.id,
         name: name,

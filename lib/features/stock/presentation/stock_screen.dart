@@ -144,7 +144,9 @@ class _StockScreenState extends ConsumerState<StockScreen> {
                   final ok = await showDialog<bool>(
                     context: ctx,
                     builder: (dctx) => AlertDialog(
-                      title: Text('${l10n.delete} ${existing.name}?'),
+                      title: Text(
+                        '${l10n.delete} ${CatalogLocalizer.productName(l10n, existing.name)}?',
+                      ),
                       content: const Text(
                         'This item will be archived and removed from stock lists.',
                       ),

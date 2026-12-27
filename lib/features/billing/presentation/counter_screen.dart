@@ -200,7 +200,7 @@ class CounterScreen extends ConsumerWidget {
               _QuickActionTile(
                 icon: Icons.mic_rounded,
                 label: l10n.createBill,
-                onTap: () => context.push('/listening?mode=full_bill'),
+                onTap: () => context.push('/listening'),
               ),
               const SizedBox(height: TijoriSpacing.sm),
               _QuickActionTile(

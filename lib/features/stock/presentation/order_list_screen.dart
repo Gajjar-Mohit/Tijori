@@ -52,9 +52,7 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
   void _addSpoken(List<SpokenItem> items) {
     for (final item in items) {
       final unit = item.unit ?? MeasureUnit.count;
-      _rows.removeWhere(
-        (r) => r.name.toLowerCase() == item.name.toLowerCase(),
-      );
+      _rows.removeWhere((r) => r.name.toLowerCase() == item.name.toLowerCase());
       _rows.add(
         _OrderRow(
           name: item.name,
@@ -133,6 +131,11 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded),
+          onPressed: () =>
+              context.canPop() ? context.pop() : context.go('/stock'),
+        ),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -322,9 +325,10 @@ class _OrderListScreenState extends ConsumerState<OrderListScreen> {
                     label: Text(l10n.sendOnWhatsApp),
                   ),
                   const SizedBox(height: TijoriSpacing.sm),
-                  OutlinedButton(
-                    onPressed: () => context.pop(),
-                    child: Text(l10n.backToStock),
+                  OutlinedButton.icon(
+                    onPressed: () => context.go('/counter'),
+                    icon: const Icon(Icons.home_outlined),
+                    label: Text(l10n.navCounter),
                   ),
                 ],
               ),

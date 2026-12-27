@@ -2,6 +2,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../data/database/app_database.dart';
 import '../../../features/billing/domain/bill_draft.dart';
+import '../stock/product_matcher.dart';
 import '../units/units.dart';
 import 'voice_command.dart';
 
@@ -91,14 +92,28 @@ class CommandValidator {
     for (final item in command.items) {
       final cleanName = cleanSpokenItemName(item.rawName);
       if (cleanName == null) continue;
-      final matches = matchByName<Product>(
-        query: cleanName,
-        items: catalog,
-        termsOf: (p) => [
+      final englishName = translateSpokenItemToEnglish(cleanName);
+      List<String> productTerms(Product p) {
+        final raw = [
           p.name,
           ...p.aliases.split(',').where((e) => e.trim().isNotEmpty),
-        ],
+        ];
+        return [...raw, ...commonScriptAliasesFor(raw)];
+      }
+
+      var matches = matchByName<Product>(
+        query: cleanName,
+        items: catalog,
+        termsOf: productTerms,
       );
+      if (matches.isEmpty &&
+          englishName.toLowerCase() != cleanName.toLowerCase()) {
+        matches = matchByName<Product>(
+          query: englishName,
+          items: catalog,
+          termsOf: productTerms,
+        );
+      }
 
       // Ambiguous product match (>1 match) -> ask with two choices.
       if (matches.length > 1) {
@@ -119,32 +134,34 @@ class CommandValidator {
         updatedLines.add(
           DraftBillLine(
             lineId: _uuid.v4(),
-            name: item.rawName,
+            name: _capitalize(englishName),
             unit: item.unit ?? firstUnit,
             baseQuantity: qty,
             unitPricePaise: 0,
             doubt: DraftDoubt(
               kind: DoubtKind.ambiguousItem,
-              question: 'Which ${item.rawName}?',
+              question: 'Which ${_capitalize(englishName)}?',
               itemChoices: choices,
             ),
           ),
         );
-        questions.add('Which ${item.rawName}?');
+        questions.add('Which ${_capitalize(englishName)}?');
         continue;
       }
 
       // Unknown product -> ask for price with inline decimal input (never invent a price!).
+      // Store canonical English name in the draft/DB.
       if (matches.isEmpty) {
         final unit = item.unit ?? MeasureUnit.weight;
         final qty = item.baseQuantity ?? unit.factor;
         final suppliedPrice = item.unitPricePaise ?? 0;
         final hasPrice = suppliedPrice > 0;
+        final canonicalName = _capitalize(englishName);
         updatedLines.add(
           DraftBillLine(
             lineId: _uuid.v4(),
             productId: null,
-            name: _capitalize(cleanName),
+            name: canonicalName,
             unit: unit,
             baseQuantity: qty,
             unitPricePaise: suppliedPrice,
@@ -157,7 +174,7 @@ class CommandValidator {
           ),
         );
         if (!hasPrice) {
-          questions.add('What is the price of ${_capitalize(cleanName)}?');
+          questions.add('What is the price of $canonicalName?');
         }
         continue;
       }

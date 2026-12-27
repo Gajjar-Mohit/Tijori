@@ -588,227 +588,229 @@ class AppLocalizationsTe extends AppLocalizations {
   }
 
   @override
-  String get todaysBills => 'Today\'s bills';
+  String get todaysBills => 'ఈరోజు బిల్లులు';
 
   @override
-  String get totalBilledToday => 'Total billed today';
+  String get totalBilledToday => 'ఈరోజు మొత్తం బిల్లు';
 
   @override
-  String get all => 'All';
+  String get all => 'అన్నీ';
 
   @override
-  String get noBillsYet => 'No bills recorded yet.';
+  String get noBillsYet => 'ఇంకా బిల్లులు లేవు.';
 
   @override
-  String get delete => 'Delete';
+  String get delete => 'తొలగించు';
 
   @override
   String deleteBillTitle(String billNo) {
-    return 'Delete $billNo?';
+    return '$billNo తొలగించాలా?';
   }
 
   @override
   String get deleteBillBody =>
-      'This creates a reversal entry, restores stock, and updates today\'s total.';
+      'ఇది బిల్లును రద్దు చేసి, స్టాక్‌ను తిరిగి తెచ్చి ఈరోజు మొత్తాన్ని అప్‌డేట్ చేస్తుంది.';
 
   @override
-  String get yesDelete => 'Yes, delete';
+  String get yesDelete => 'అవును, తొలగించు';
 
   @override
-  String get billDeleted => 'Bill reversed and stock restored.';
+  String get billDeleted => 'బిల్లు రద్దు చేయబడింది, స్టాక్ తిరిగి వచ్చింది.';
 
   @override
-  String get paymentMethod => 'Payment method';
+  String get paymentMethod => 'చెల్లింపు విధానం';
 
   @override
-  String get itemsTapToUpdate => 'Items (tap − or + to update)';
+  String get itemsTapToUpdate => 'వస్తువులు (మార్చడానికి − లేదా + నొక్కండి)';
 
   @override
-  String get updatedTotal => 'Updated total';
+  String get updatedTotal => 'కొత్త మొత్తం';
 
   @override
-  String get saveChanges => 'Save changes';
+  String get saveChanges => 'మార్పులను సేవ్ చేయండి';
 
   @override
-  String get billUpdated => 'Bill updated.';
+  String get billUpdated => 'బిల్లు అప్‌డేట్ అయింది.';
 
   @override
-  String get orderList => 'Order list';
+  String get orderList => 'ఆర్డర్ జాబితా';
 
   @override
   String lowStockCount(int count) {
-    return '$count low-stock';
+    return '$count తక్కువ స్టాక్';
   }
 
   @override
-  String get addItemManually => 'Add item manually';
+  String get addItemManually => 'చేతితో వస్తువు జోడించండి';
 
   @override
-  String get addToList => 'Add to list';
+  String get addToList => 'జాబితాలో జోడించు';
 
   @override
-  String get speakToAddMore => 'Speak to add more items';
+  String get speakToAddMore => 'మరిన్ని జోడించడానికి మాట్లాడండి';
 
   @override
-  String get orderListReady => 'Order list ready to send on WhatsApp';
+  String get orderListReady => 'వాట్సాప్‌లో పంపడానికి ఆర్డర్ జాబితా సిద్ధం';
 
   @override
-  String get backToStock => 'Back to Stock';
+  String get backToStock => 'స్టాక్‌కు వెళ్ళండి';
 
   @override
-  String get noOrderItems => 'No items in order list yet.';
+  String get noOrderItems => 'ఆర్డర్ జాబితాలో ఇంకా వస్తువులు లేవు.';
 
   @override
-  String get customerLedger => 'Customer ledger';
+  String get customerLedger => 'కస్టమర్ ఖాతా';
 
   @override
-  String get sendReminder => 'Send reminder';
+  String get sendReminder => 'రిమైండర్ పంపండి';
 
   @override
-  String get history => 'History';
+  String get history => 'చరిత్ర';
 
   @override
-  String get noLedgerHistory => 'No transactions yet.';
+  String get noLedgerHistory => 'ఇంకా లావాదేవీలు లేవు.';
 
   @override
-  String get seeAllBills => 'See all bills';
+  String get seeAllBills => 'అన్ని బిల్లులు చూడండి';
 
   @override
-  String get reversed => 'Reversed';
+  String get reversed => 'రద్దు';
 
   @override
-  String get addCreditPlus => 'Add credit (+)';
+  String get addCreditPlus => 'అప్పు జోడించు (+)';
 
   @override
-  String get paymentMinus => 'Payment (−)';
+  String get paymentMinus => 'చెల్లింపు (−)';
 
   @override
-  String get navProfile => 'Profile';
+  String get navProfile => 'ప్రొఫైల్';
 
   @override
-  String get signInTitle => 'Sign in to your shop';
+  String get signInTitle => 'మీ షాప్‌లో సైన్ ఇన్ చేయండి';
 
   @override
   String get signInSubtitle =>
-      'Enter your mobile number. Returning owners go straight to their store.';
+      'మొబైల్ నంబర్ నమోదు చేయండి. పాత యజమానులు నేరుగా షాప్‌కు వెళ్తారు.';
 
   @override
-  String get mobileNumber => 'Mobile number';
+  String get mobileNumber => 'మొబైల్ నంబర్';
 
   @override
-  String get sendOtp => 'Send OTP';
+  String get sendOtp => 'OTP పంపండి';
 
   @override
-  String get resendOtp => 'Resend OTP';
+  String get resendOtp => 'మళ్ళీ OTP పంపండి';
 
   @override
-  String get enterOtp => 'Enter 4-digit OTP';
+  String get enterOtp => '4 అంకెల OTP నమోదు చేయండి';
 
   @override
-  String get otpSentTo => 'Demo OTP: 4821';
+  String get otpSentTo => 'డెమో OTP: 4821';
 
   @override
-  String get verifyAndContinue => 'Verify & continue';
+  String get verifyAndContinue => 'ధృవీకరించి కొనసాగండి';
 
   @override
-  String get privacyFooter => 'Your shop data stays private on your phone';
+  String get privacyFooter => 'మీ షాప్ డేటా మీ ఫోన్‌లో సురక్షితంగా ఉంటుంది';
 
   @override
-  String get createYourStore => 'Create your store';
+  String get createYourStore => 'మీ షాప్ సృష్టించండి';
 
   @override
-  String get addOneOrMoreStores => 'Add one or more stores';
+  String get addOneOrMoreStores =>
+      'ఒకటి లేదా అంతకంటే ఎక్కువ షాప్‌లను జోడించండి';
 
   @override
-  String get storeName => 'Store name';
+  String get storeName => 'షాప్ పేరు';
 
   @override
-  String get storeType => 'Store type';
+  String get storeType => 'షాప్ రకం';
 
   @override
-  String get areaOrCity => 'Area / City';
+  String get areaOrCity => 'ప్రాంతం / నగరం';
 
   @override
-  String get addStarterItems => 'Add demo starter items';
+  String get addStarterItems => 'డెమో ప్రారంభ వస్తువులను జోడించండి';
 
   @override
-  String get addStoreToList => 'Add store to my list';
+  String get addStoreToList => 'జాబితాలో షాప్ జోడించండి';
 
   @override
-  String get yourStoresTapToSelect => 'Your stores · Tap to select';
+  String get yourStoresTapToSelect =>
+      'మీ షాప్‌లు · ఎంచుకోవడానికి ట్యాప్ చేయండి';
 
   @override
   String storeCount(int count) {
-    return '$count stores';
+    return '$count షాప్‌లు';
   }
 
   @override
   String openStore(String name) {
-    return 'Open $name';
+    return '$name తెరవండి';
   }
 
   @override
-  String get storeKirana => 'Kirana';
+  String get storeKirana => 'కిరాణా';
 
   @override
-  String get storeStationery => 'Stationery';
+  String get storeStationery => 'స్టేషనరీ';
 
   @override
-  String get storeGeneral => 'General';
+  String get storeGeneral => 'జనరల్';
 
   @override
-  String get storeMedical => 'Medical';
+  String get storeMedical => 'మెడికల్';
 
   @override
-  String get myStores => 'My stores';
+  String get myStores => 'నా షాప్‌లు';
 
   @override
-  String get addStore => 'Add store';
+  String get addStore => 'షాప్ జోడించు';
 
   @override
-  String get signOut => 'Sign out';
+  String get signOut => 'సైన్ అవుట్';
 
   @override
-  String get appLanguage => 'App language';
+  String get appLanguage => 'యాప్ భాష';
 
   @override
-  String get active => 'Active';
+  String get active => 'యాక్టివ్';
 
   @override
   String advanceCredit(String amount) {
-    return 'Advance $amount';
+    return 'అడ్వాన్స్ $amount';
   }
 
   @override
-  String get custRameshPatel => 'Ramesh Patel';
+  String get custRameshPatel => 'రమేష్ పటేల్';
 
   @override
-  String get custMeenaShah => 'Meena Shah';
+  String get custMeenaShah => 'మీనా షా';
 
   @override
-  String get custIqbalBhai => 'Iqbal bhai';
+  String get custIqbalBhai => 'ఇక్బాల్ భాయ్';
 
   @override
-  String get scenFullBill => '5-item bill (₹1,111)';
+  String get scenFullBill => '5-వస్తువుల బిల్లు (₹1,111)';
 
   @override
-  String get scenUnclearQty => 'Unclear quantity (Jeera)';
+  String get scenUnclearQty => 'అస్పష్ట పరిమాణం (జీలకర్ర)';
 
   @override
-  String get scenUnknownItem => 'Unknown item / Ask price';
+  String get scenUnknownItem => 'తెలియని వస్తువు / ధర అడగండి';
 
   @override
-  String get scenAskPriceReply => 'Reply price (Sabudana ₹95)';
+  String get scenAskPriceReply => 'ధర సమాధానం (సగ్గుబియ్యం ₹95)';
 
   @override
-  String get scenAddUdhaar => 'Add udhaar (Ramesh ₹200)';
+  String get scenAddUdhaar => 'అప్పు జోడించు (రమేష్ ₹200)';
 
   @override
-  String get scenRecordPayment => 'Payment (Meena ₹300)';
+  String get scenRecordPayment => 'చెల్లింపు (మీనా ₹300)';
 
   @override
-  String get scenRecordExpense => 'Expense (Chai ₹50)';
+  String get scenRecordExpense => 'ఖర్చు (టీ ₹50)';
 
   @override
-  String get scenCheckLowStock => 'Check low stock';
+  String get scenCheckLowStock => 'తక్కువ స్టాక్ చూడండి';
 }

@@ -133,6 +133,8 @@ const Set<String> kSpokenFillerAndUnitWords = {
   'boxes',
   'carton',
   'cartons',
+  'cartoon',
+  'cartoons',
   'bag',
   'bags',
   'bottle',

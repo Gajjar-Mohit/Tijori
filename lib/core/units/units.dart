@@ -135,7 +135,10 @@ List<T> matchByName<T>({
   final contains = <T>[];
 
   for (final item in items) {
-    final terms = termsOf(item).map(normalizeSearchText).toList();
+    final terms = termsOf(item)
+        .map(normalizeSearchText)
+        .where((t) => t.isNotEmpty)
+        .toList();
     if (terms.any((t) => t == q)) {
       exact.add(item);
     } else if (terms.any((t) => t.startsWith(q) || q.startsWith(t))) {

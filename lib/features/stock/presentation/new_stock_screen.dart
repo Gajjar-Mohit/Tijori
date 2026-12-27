@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 import '../../../app/app_providers.dart';
 import '../../../app/theme.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/money/money.dart';
 import '../../../core/stock/scanned_document.dart';
 import '../../../core/stock/table_import.dart';
@@ -444,6 +445,7 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
   );
 
   Widget _rowTile(int index) {
+    final l10n = AppLocalizations.of(context)!;
     final row = _rows[index];
     final problem = row.problem;
     final details = [
@@ -486,7 +488,10 @@ class _NewStockScreenState extends ConsumerState<NewStockScreen> {
                   : TijoriColors.success)
             : TijoriColors.danger,
       ),
-      title: Text(name, style: TijoriText.titleMd(context)),
+      title: Text(
+        CatalogLocalizer.productName(l10n, name),
+        style: TijoriText.titleMd(context),
+      ),
       subtitle: Text(
         [
           if (row.product != null && row.product!.name != row.name)
