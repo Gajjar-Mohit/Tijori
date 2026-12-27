@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tijori/app/app_providers.dart';
 import 'package:tijori/core/units/units.dart';
+import 'package:tijori/core/voice/fake_voice_services.dart';
 import 'package:tijori/core/voice/shop_agent.dart';
+import 'package:tijori/core/voice/voice_providers.dart';
 import 'package:tijori/data/database/app_database.dart';
 import 'package:tijori/data/repositories/shop_repository.dart';
 import 'package:tijori/data/sarvam/sarvam_shop_agent.dart';
@@ -102,6 +104,8 @@ void main() {
           appDatabaseProvider.overrideWithValue(db),
           shopRepositoryProvider.overrideWithValue(repo),
           shopAgentProvider.overrideWithValue(agent),
+          // The real one reads the key from secure storage, a phone plugin.
+          speechToTextProvider.overrideWithValue(FakeSpeechToText()),
         ],
       );
       session = container.read(voiceSessionControllerProvider.notifier);
