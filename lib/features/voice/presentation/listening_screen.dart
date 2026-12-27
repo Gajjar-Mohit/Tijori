@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
+import '../../../core/hisaab/period_report.dart';
 import '../../../core/l10n/catalog_localizer.dart';
 import '../../../core/money/money.dart';
 import '../../../core/units/units.dart';
@@ -192,12 +193,15 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen>
     final dialState = session.micPaused
         ? VoiceDialState.idle
         : switch (session.mode) {
-      VoiceSessionMode.tooNoisy ||
-      VoiceSessionMode.needsAnswer => VoiceDialState.needsAnswer,
-      VoiceSessionMode.thinking => VoiceDialState.thinking,
-      VoiceSessionMode.listening => VoiceDialState.listening,
-      _ => draft.hasDoubts ? VoiceDialState.needsAnswer : VoiceDialState.idle,
-    };
+            VoiceSessionMode.tooNoisy ||
+            VoiceSessionMode.needsAnswer => VoiceDialState.needsAnswer,
+            VoiceSessionMode.thinking => VoiceDialState.thinking,
+            VoiceSessionMode.listening => VoiceDialState.listening,
+            _ =>
+              draft.hasDoubts
+                  ? VoiceDialState.needsAnswer
+                  : VoiceDialState.idle,
+          };
 
     return Scaffold(
       body: SafeArea(
@@ -323,6 +327,17 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen>
 
                   for (final action in session.pending)
                     _PendingCard(action: action),
+
+                  if (session.report != null)
+                    _VoiceReportCard(
+                      report: session.report!,
+                      metric: session.reportMetric,
+                      sortByQty: session.reportSortByQty,
+                      onDismiss: () => ref
+                          .read(voiceSessionControllerProvider.notifier)
+                          .dismissReport(),
+                      onOpenHisaab: () => context.go('/hisaab'),
+                    ),
 
                   const SizedBox(height: TijoriSpacing.md),
 
@@ -752,5 +767,236 @@ class _OfflineRedirectView extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _VoiceReportCard extends StatelessWidget {
+  const _VoiceReportCard({
+    required this.report,
+    required this.metric,
+    required this.sortByQty,
+    required this.onDismiss,
+    required this.onOpenHisaab,
+  });
+
+  final PeriodReport report;
+  final ReportMetric metric;
+  final bool sortByQty;
+  final VoidCallback onDismiss;
+  final VoidCallback onOpenHisaab;
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = report.salesChangePercent;
+    final primaryAmount = switch (metric) {
+      ReportMetric.profit => report.profitPaise,
+      ReportMetric.expenses || ReportMetric.topExpenses => report.expensesPaise,
+      ReportMetric.topUdhaar => report.topUdhaar.fold<int>(
+        0,
+        (s, e) => s + e.paise,
+      ),
+      _ => report.totalSalesPaise,
+    };
+    final primaryLabel = switch (metric) {
+      ReportMetric.profit =>
+        report.profitIsEstimate ? 'Estimated profit' : 'Profit',
+      ReportMetric.expenses || ReportMetric.topExpenses => 'Expenses',
+      ReportMetric.topUdhaar => 'Total udhaar due',
+      _ => 'Sales',
+    };
+
+    final barRows = _barRows();
+    final maxBar = barRows.fold<int>(1, (m, r) => r.value > m ? r.value : m);
+    final showTrend =
+        barRows.isEmpty &&
+        report.dailyTrend.length > 1 &&
+        report.dailyTrend.any((b) => b.salesPaise > 0);
+    final maxDay = report.dailyTrend.fold<int>(
+      1,
+      (m, b) => b.salesPaise > m ? b.salesPaise : m,
+    );
+
+    return Padding(
+      padding: const EdgeInsets.only(top: TijoriSpacing.sm),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(TijoriSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${report.range.label} · ${report.scopeLabel}',
+                      style: TijoriText.labelMd(context)
+                          .copyWith(color: TijoriColors.muted),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: onDismiss,
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                  ),
+                ],
+              ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    formatInr(primaryAmount),
+                    style: TijoriText.headline(context)
+                        .copyWith(fontFeatures: TijoriText.tabular),
+                  ),
+                  const SizedBox(width: TijoriSpacing.sm),
+                  Text(primaryLabel, style: TijoriText.labelSm(context)),
+                  if (pct != null &&
+                      metric != ReportMetric.topUdhaar &&
+                      metric != ReportMetric.expenses &&
+                      metric != ReportMetric.topExpenses) ...[
+                    const SizedBox(width: TijoriSpacing.xs),
+                    Text(
+                      '${pct > 0 ? '+' : ''}$pct%',
+                      style: TijoriText.labelSm(context).copyWith(
+                        color: pct >= 0
+                            ? TijoriColors.success
+                            : TijoriColors.danger,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              if (barRows.isNotEmpty) ...[
+                const SizedBox(height: TijoriSpacing.sm),
+                for (final row in barRows) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          row.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TijoriText.labelMd(context),
+                        ),
+                      ),
+                      const SizedBox(width: TijoriSpacing.sm),
+                      Text(
+                        row.trailing,
+                        style: TijoriText.labelMd(context)
+                            .copyWith(fontFeatures: TijoriText.tabular),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  ClipRRect(
+                    borderRadius: TijoriRadius.fullAll,
+                    child: LinearProgressIndicator(
+                      value: (row.value / maxBar).clamp(0.0, 1.0),
+                      minHeight: 6,
+                      backgroundColor: TijoriColors.neutral,
+                      valueColor: const AlwaysStoppedAnimation(
+                        TijoriColors.secondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: TijoriSpacing.sm),
+                ],
+              ] else if (showTrend) ...[
+                const SizedBox(height: TijoriSpacing.sm),
+                SizedBox(
+                  height: 44,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (final bucket in report.dailyTrend.take(14))
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            child: Container(
+                              height: bucket.salesPaise <= 0
+                                  ? 4
+                                  : (4 + 38 * (bucket.salesPaise / maxDay)),
+                              decoration: BoxDecoration(
+                                color: bucket.salesPaise <= 0
+                                    ? TijoriColors.hairline
+                                    : TijoriColors.secondary,
+                                borderRadius: TijoriRadius.smAll,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: TijoriSpacing.xs),
+              ],
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: onOpenHisaab,
+                  icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                  label: const Text('Open Hisaab'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<({String label, String trailing, int value})> _barRows() {
+    switch (metric) {
+      case ReportMetric.topItems:
+        final sorted = [...report.topItems]
+          ..sort(
+            (a, b) => sortByQty
+                ? b.baseQuantity.compareTo(a.baseQuantity)
+                : b.revenuePaise.compareTo(a.revenuePaise),
+          );
+        return [
+          for (final item in sorted.take(5))
+            (
+              label: item.name,
+              trailing:
+                  '${formatInr(item.revenuePaise)} · ${formatQuantity(item.baseQuantity, item.unit)}',
+              value: sortByQty ? item.baseQuantity : item.revenuePaise,
+            ),
+        ];
+      case ReportMetric.expenses:
+      case ReportMetric.topExpenses:
+        return [
+          for (final e in report.topExpenses.take(5))
+            (label: e.name, trailing: formatInr(e.paise), value: e.paise),
+        ];
+      case ReportMetric.topUdhaar:
+        return [
+          for (final u in report.topUdhaar.take(5))
+            (label: u.name, trailing: formatInr(u.paise), value: u.paise),
+        ];
+      case ReportMetric.storeBreakdown:
+        return [
+          for (final s in report.byStore.take(5))
+            (
+              label: s.storeName,
+              trailing: '${formatInr(s.salesPaise)} · ${s.billCount}',
+              value: s.salesPaise,
+            ),
+        ];
+      default:
+        if (report.allStores && report.byStore.length > 1) {
+          return [
+            for (final s in report.byStore.take(5))
+              (
+                label: s.storeName,
+                trailing: formatInr(s.salesPaise),
+                value: s.salesPaise,
+              ),
+          ];
+        }
+        return const [];
+    }
   }
 }

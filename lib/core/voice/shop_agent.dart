@@ -8,6 +8,7 @@ library;
 
 import 'dart:convert';
 
+import '../hisaab/period_report.dart';
 import '../units/units.dart';
 
 /// One item as spoken. [baseQuantity] is grams, millilitres or pieces.
@@ -100,6 +101,26 @@ final class AskTodaySummary extends AgentAction {
   const AskTodaySummary();
 }
 
+final class AskReport extends AgentAction {
+  const AskReport({
+    this.metric = ReportMetric.overview,
+    this.preset = ReportPreset.today,
+    this.customStart,
+    this.customEnd,
+    this.allStores = false,
+    this.sortByQuantity = false,
+    this.limit = 5,
+  });
+
+  final ReportMetric metric;
+  final ReportPreset preset;
+  final DateTime? customStart;
+  final DateTime? customEnd;
+  final bool allStores;
+  final bool sortByQuantity;
+  final int limit;
+}
+
 final class MakeOrderList extends AgentAction {
   const MakeOrderList(this.items);
   final List<SpokenItem> items;
@@ -122,12 +143,16 @@ class AgentContext {
     this.billLines = const [],
     this.pending = const [],
     this.history = const [],
+    this.stores = const [],
+    this.todayIso = '',
   });
 
   final List<String> products;
   final List<String> customers;
   final List<String> billLines;
   final List<String> pending;
+  final List<String> stores;
+  final String todayIso;
 
   /// Earlier turns of this session, oldest first: ("said", "app did").
   final List<(String, String)> history;
@@ -141,6 +166,8 @@ Rules:
 - A customer ordering goods ("2 kilo cheeni, 1 litre tel") is add_bill_items. Goods arriving from a supplier ("maal aaya", "stock me daalo") is stock_in.
 - "udhaar", "khate mein likho" add to what a customer owes. "jama", "diye", "chukaya" from a customer is a payment.
 - Shop spending (bijli, chai, kiraya, delivery) is add_expense.
+- Use today_summary only when they ask to hear today's spoken summary ("aaj ka hisaab sunao").
+- Use report_query for any period or ranking question: yesterday, this week ("is hafte"), last week ("pichle hafte"), this month ("is mahine"), last month ("pichle mahine"), custom dates (YYYY-MM-DD using Today's date), best sellers ("sabse zyada kya bika"), top expenses, top udhaar across shops, trend comparisons, or combined all-shops reports ("sab dukaano ka hisaab", all_stores=true).
 - Use the exact product names from the list when they mean the same thing. Keep new names in Roman script.
 - Give a customer's name exactly as much as was said, in Roman script. Never add a surname or choose between similar customers; the app asks the shopkeeper.
 - Use earlier turns and the current bill to understand "usko", "same", "woh wala", "ek aur".
@@ -191,16 +218,24 @@ const _item = {
 const _items = {'type': 'array', 'items': _item};
 
 final List<Map<String, Object?>> _tools = [
-  _tool('add_bill_items', 'Add goods a customer is buying to the bill.', {
-    'items': _items,
-  }, ['items']),
-  _tool('change_bill_item', 'Change or remove an item already on the bill.', {
-    'name': _text,
-    'quantity': _number,
-    'unit': _unit,
-    'price_per_unit': _number,
-    'remove': {'type': 'boolean'},
-  }, ['name']),
+  _tool(
+    'add_bill_items',
+    'Add goods a customer is buying to the bill.',
+    {'items': _items},
+    ['items'],
+  ),
+  _tool(
+    'change_bill_item',
+    'Change or remove an item already on the bill.',
+    {
+      'name': _text,
+      'quantity': _number,
+      'unit': _unit,
+      'price_per_unit': _number,
+      'remove': {'type': 'boolean'},
+    },
+    ['name'],
+  ),
   _tool('set_bill_payment', 'How the current bill is paid, or for whom.', {
     'mode': {
       'type': 'string',
@@ -211,36 +246,100 @@ final List<Map<String, Object?>> _tools = [
   }),
   _tool('review_bill', 'The bill is complete; show it for saving.'),
   _tool('clear_bill', 'Throw away the whole current bill.'),
-  _tool('khata_entry', 'Udhaar given to, or payment received from, a customer '
-      'that is not part of the current bill.', {
-    'customer': _text,
-    'amount': _number,
-    'kind': {
-      'type': 'string',
-      'enum': ['udhaar', 'payment'],
+  _tool(
+    'khata_entry',
+    'Udhaar given to, or payment received from, a customer '
+        'that is not part of the current bill.',
+    {
+      'customer': _text,
+      'amount': _number,
+      'kind': {
+        'type': 'string',
+        'enum': ['udhaar', 'payment'],
+      },
     },
-  }, ['customer', 'amount', 'kind']),
-  _tool('add_expense', 'Money the shop spent.', {
-    'title': _text,
-    'amount': _number,
-  }, ['title', 'amount']),
-  _tool('stock_in', 'Goods received into the shop.', {
-    'items': _items,
-    'supplier': _text,
-  }, ['items']),
+    ['customer', 'amount', 'kind'],
+  ),
+  _tool(
+    'add_expense',
+    'Money the shop spent.',
+    {'title': _text, 'amount': _number},
+    ['title', 'amount'],
+  ),
+  _tool(
+    'stock_in',
+    'Goods received into the shop.',
+    {'items': _items, 'supplier': _text},
+    ['items'],
+  ),
   _tool('stock_query', 'How much stock is left. No names means low stock.', {
     'names': {'type': 'array', 'items': _text},
   }),
   _tool('khata_query', 'What a customer owes. No name means who owes most.', {
     'customer': _text,
   }),
-  _tool('today_summary', "Today's sales and accounts (hisaab)."),
+  _tool('today_summary', "Today's spoken sales and accounts summary (hisaab)."),
+  _tool(
+    'report_query',
+    'Sales, profit, expense, best-seller, udhaar, trend, or all-store reports '
+        'for any period. The app calculates every number.',
+    {
+      'metric': {
+        'type': 'string',
+        'enum': [
+          'overview',
+          'sales',
+          'profit',
+          'expenses',
+          'top_items',
+          'top_expenses',
+          'top_udhaar',
+          'store_breakdown',
+          'compare_previous',
+        ],
+      },
+      'preset': {
+        'type': 'string',
+        'enum': [
+          'today',
+          'yesterday',
+          'this_week',
+          'last_week',
+          'this_month',
+          'last_month',
+          'last_7_days',
+          'last_30_days',
+          'custom',
+        ],
+      },
+      'start_date': {
+        'type': 'string',
+        'description': 'YYYY-MM-DD when preset is custom',
+      },
+      'end_date': {
+        'type': 'string',
+        'description': 'YYYY-MM-DD inclusive when preset is custom',
+      },
+      'all_stores': {
+        'type': 'boolean',
+        'description': 'True for combined/all shops reports',
+      },
+      'sort_by_quantity': {
+        'type': 'boolean',
+        'description': 'True when asking which item sold the most units/kg',
+      },
+      'limit': {'type': 'number'},
+    },
+  ),
   _tool('order_list', 'List of goods to order from the supplier.', {
     'items': _items,
   }),
-  _tool('ask_back', 'Ask the shopkeeper one short question.', {
-    'question': _text,
-  }, ['question']),
+  _tool(
+    'ask_back',
+    'Ask the shopkeeper one short question.',
+    {'question': _text},
+    ['question'],
+  ),
   _tool('cancel', 'Cancel the change waiting for confirmation.'),
 ];
 
@@ -254,7 +353,9 @@ Map<String, Object?> shopAgentRequest(String transcript, AgentContext context) {
       {
         'role': 'system',
         'content':
-            '$_system\n\nProducts: ${list(context.products, 250)}\n'
+            '$_system\n\nToday: ${context.todayIso.isEmpty ? 'unknown' : context.todayIso}\n'
+            'Stores: ${list(context.stores, 20)}\n'
+            'Products: ${list(context.products, 250)}\n'
             'Customers: ${list(context.customers, 150)}\n'
             'Current bill: ${list(context.billLines, 60)}\n'
             'Waiting for a tap to confirm: ${list(context.pending, 10)}',
@@ -387,6 +488,8 @@ AgentAction _action(String name, Map<dynamic, dynamic> args) {
       return AskKhata(_string(args['customer']));
     case 'today_summary':
       return const AskTodaySummary();
+    case 'report_query':
+      return _parseReportAction(args);
     case 'order_list':
       return MakeOrderList(_spokenList(args['items']));
     case 'ask_back':
@@ -396,4 +499,54 @@ AgentAction _action(String name, Map<dynamic, dynamic> args) {
     default:
       throw const FormatException('unknown tool');
   }
+}
+
+DateTime? _isoDate(Object? value) {
+  final text = _string(value);
+  if (text == null) return null;
+  final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(text);
+  if (m == null) return null;
+  return DateTime(
+    int.parse(m.group(1)!),
+    int.parse(m.group(2)!),
+    int.parse(m.group(3)!),
+  );
+}
+
+AskReport _parseReportAction(Map<dynamic, dynamic> args) {
+  final metric = switch (_string(args['metric'])) {
+    'sales' => ReportMetric.sales,
+    'profit' => ReportMetric.profit,
+    'expenses' => ReportMetric.expenses,
+    'top_items' => ReportMetric.topItems,
+    'top_expenses' => ReportMetric.topExpenses,
+    'top_udhaar' => ReportMetric.topUdhaar,
+    'store_breakdown' => ReportMetric.storeBreakdown,
+    'compare_previous' => ReportMetric.comparePrevious,
+    null || 'overview' => ReportMetric.overview,
+    _ => throw const FormatException('metric'),
+  };
+  final preset = switch (_string(args['preset'])) {
+    'yesterday' => ReportPreset.yesterday,
+    'this_week' => ReportPreset.thisWeek,
+    'last_week' => ReportPreset.lastWeek,
+    'this_month' => ReportPreset.thisMonth,
+    'last_month' => ReportPreset.lastMonth,
+    'last_7_days' => ReportPreset.last7Days,
+    'last_30_days' => ReportPreset.last30Days,
+    'custom' => ReportPreset.custom,
+    null || 'today' => ReportPreset.today,
+    _ => throw const FormatException('preset'),
+  };
+  final rawLimit = args['limit'];
+  final limit = rawLimit is num ? rawLimit.round().clamp(1, 10) : 5;
+  return AskReport(
+    metric: metric,
+    preset: preset,
+    customStart: _isoDate(args['start_date']),
+    customEnd: _isoDate(args['end_date']),
+    allStores: args['all_stores'] == true,
+    sortByQuantity: args['sort_by_quantity'] == true,
+    limit: limit,
+  );
 }

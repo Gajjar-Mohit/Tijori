@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/app_providers.dart';
 import '../../../core/errors/app_error.dart';
+import '../../../core/hisaab/period_report.dart';
 import '../../../core/logging/logger.dart';
 import '../../../core/money/money.dart';
 import '../../../core/stock/product_matcher.dart';
@@ -16,6 +17,7 @@ import '../../../core/voice/speech_to_text.dart';
 import '../../../core/voice/voice_command.dart';
 import '../../../core/voice/voice_providers.dart';
 import '../../../data/database/app_database.dart';
+import '../../../data/repositories/period_report_repository.dart';
 import '../../../data/repositories/shop_repository.dart';
 import '../../../data/sarvam/sarvam_shop_agent.dart';
 import '../../billing/application/bill_draft_controller.dart';
@@ -56,6 +58,9 @@ class VoiceSessionState {
     this.pending = const [],
     this.choices = const [],
     this.micPaused = false,
+    this.report,
+    this.reportMetric = ReportMetric.overview,
+    this.reportSortByQty = false,
   });
 
   final VoiceSessionMode mode;
@@ -78,6 +83,11 @@ class VoiceSessionState {
   /// The voice connection is closed until the shopkeeper has answered.
   final bool micPaused;
 
+  /// Latest period/ranking/all-store report computed locally in Dart.
+  final PeriodReport? report;
+  final ReportMetric reportMetric;
+  final bool reportSortByQty;
+
   VoiceSessionState copyWith({
     VoiceSessionMode? mode,
     String? transcript,
@@ -89,6 +99,10 @@ class VoiceSessionState {
     List<PendingAction>? pending,
     List<CustomerChoice>? choices,
     bool? micPaused,
+    PeriodReport? report,
+    bool clearReport = false,
+    ReportMetric? reportMetric,
+    bool? reportSortByQty,
   }) {
     return VoiceSessionState(
       mode: mode ?? this.mode,
@@ -102,6 +116,9 @@ class VoiceSessionState {
       pending: pending ?? this.pending,
       choices: choices ?? this.choices,
       micPaused: micPaused ?? this.micPaused,
+      report: clearReport ? null : (report ?? this.report),
+      reportMetric: reportMetric ?? this.reportMetric,
+      reportSortByQty: reportSortByQty ?? this.reportSortByQty,
     );
   }
 }
@@ -137,6 +154,7 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
           pending: const [],
           choices: const [],
           message: '',
+          clearReport: true,
         );
       }
     });
@@ -216,6 +234,10 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
 
   void clearError() {
     state = state.copyWith(mode: VoiceSessionMode.idle, message: '');
+  }
+
+  void dismissReport() {
+    state = state.copyWith(clearReport: true);
   }
 
   /// Debug/demo helper: plays a scripted scenario or typed transcript through
@@ -314,6 +336,11 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
 
   /// Works without a key or network, for simple phrases only.
   Future<void> _applyOnDevice(String transcript) async {
+    final offlineReport = _matchLocalReportQuery(transcript);
+    if (offlineReport != null) {
+      await _apply([offlineReport], transcript);
+      return;
+    }
     final repo = ref.read(shopRepositoryProvider);
     final draft = ref.read(billDraftControllerProvider);
     final settings = await repo.getSettings();
@@ -381,12 +408,96 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
     }
   }
 
+  AskReport? _matchLocalReportQuery(String transcript) {
+    final lower = transcript.trim().toLowerCase();
+    final allStores =
+        lower.contains('all store') ||
+        lower.contains('all shop') ||
+        lower.contains('sab dukaan') ||
+        lower.contains('sab dukan') ||
+        lower.contains('badhi dukan') ||
+        lower.contains('combined') ||
+        lower.contains('सभी दुकान') ||
+        lower.contains('બધી દુકાન');
+
+    ReportPreset? preset;
+    if (lower.contains('last month') ||
+        lower.contains('pichle mahine') ||
+        lower.contains('pichla mahina') ||
+        lower.contains('gaya mahine')) {
+      preset = ReportPreset.lastMonth;
+    } else if (lower.contains('this month') ||
+        lower.contains('is mahine') ||
+        lower.contains('aa mahine') ||
+        lower.contains('monthly')) {
+      preset = ReportPreset.thisMonth;
+    } else if (lower.contains('last week') ||
+        lower.contains('pichle hafte') ||
+        lower.contains('pichla hafta') ||
+        lower.contains('gaya athvadiye')) {
+      preset = ReportPreset.lastWeek;
+    } else if (lower.contains('this week') ||
+        lower.contains('is hafte') ||
+        lower.contains('aa athvadiye') ||
+        lower.contains('weekly')) {
+      preset = ReportPreset.thisWeek;
+    } else if (lower.contains('last 30 days')) {
+      preset = ReportPreset.last30Days;
+    } else if (lower.contains('last 7 days')) {
+      preset = ReportPreset.last7Days;
+    } else if (lower.contains('yesterday') ||
+        lower.contains('kal ka') ||
+        lower.contains('gaye kaal')) {
+      preset = ReportPreset.yesterday;
+    }
+
+    ReportMetric? metric;
+    if (lower.contains('sabse zyada udhaar') ||
+        lower.contains('kiska udhaar') ||
+        lower.contains('top udhaar') ||
+        lower.contains('who owes most')) {
+      metric = ReportMetric.topUdhaar;
+    } else if (lower.contains('sabse zyada') ||
+        lower.contains('best seller') ||
+        lower.contains('top item') ||
+        lower.contains('most sold') ||
+        lower.contains('kya bika') ||
+        lower.contains('સૌથી વધુ')) {
+      metric = ReportMetric.topItems;
+    } else if (lower.contains('expense') ||
+        lower.contains('kharcha') ||
+        lower.contains('kharch')) {
+      metric = ReportMetric.expenses;
+    } else if (lower.contains('profit') ||
+        lower.contains('munafa') ||
+        lower.contains('nafo')) {
+      metric = ReportMetric.profit;
+    } else if (allStores) {
+      metric = ReportMetric.storeBreakdown;
+    } else if (lower.contains('compare') || lower.contains('trend')) {
+      metric = ReportMetric.comparePrevious;
+    }
+
+    if (preset == null && metric == null) return null;
+    if (preset == null && metric == ReportMetric.expenses) return null;
+    return AskReport(
+      metric: metric ?? ReportMetric.overview,
+      preset: preset ?? ReportPreset.today,
+      allStores: allStores,
+    );
+  }
+
   Future<AgentContext> _context() async {
     final repo = ref.read(shopRepositoryProvider);
     final draft = ref.read(billDraftControllerProvider);
+    final now = DateTime.now().toLocal();
+    final todayIso =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     return AgentContext(
       products: [for (final p in await repo.getProducts()) p.name],
       customers: [for (final c in await repo.getCustomers()) c.name],
+      stores: [for (final s in await repo.getStores()) s.name],
+      todayIso: todayIso,
       billLines: [
         for (final l in draft.lines)
           '${l.name} ${formatQuantity(l.baseQuantity, l.unit)}',
@@ -439,6 +550,29 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
           replies.add(await _khataAnswer(customerName));
         case AskTodaySummary():
           summary = true;
+        case AskReport():
+          final report = await loadPeriodReport(
+            ref.read(appDatabaseProvider),
+            ref.read(shopRepositoryProvider),
+            range: resolveReportRange(
+              preset: action.preset,
+              customStart: action.customStart,
+              customEnd: action.customEnd,
+            ),
+            allStores: action.allStores,
+          );
+          final answer = formatPeriodAnswer(
+            report,
+            action.metric,
+            sortByQuantity: action.sortByQuantity,
+            limit: action.limit,
+          );
+          state = state.copyWith(
+            report: report,
+            reportMetric: action.metric,
+            reportSortByQty: action.sortByQuantity,
+          );
+          replies.add(answer);
         case MakeOrderList(:final items):
           ref.read(voiceOrderItemsProvider.notifier).set(items);
           navigate = '/stock/orders';
@@ -724,9 +858,7 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
   /// The answer to the "which customer?" popup. Null means a new customer.
   Future<void> pickCustomer(CustomerChoice choice, Customer? customer) async {
     if (!state.choices.contains(choice)) return;
-    state = state.copyWith(
-      choices: [...state.choices]..remove(choice),
-    );
+    state = state.copyWith(choices: [...state.choices]..remove(choice));
     final khata = choice.khata;
     if (khata != null) {
       _proposeKhataFor(khata, customer);
@@ -889,7 +1021,9 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
       AppLogger.warn('VoiceSession', 'Save failed: ${e.runtimeType}');
       state = state.copyWith(
         pending: [...state.pending, action],
-        message: e is ValidationError ? e.message : 'Could not save. Try again.',
+        message: e is ValidationError
+            ? e.message
+            : 'Could not save. Try again.',
       );
     }
   }
