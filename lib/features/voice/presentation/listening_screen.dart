@@ -11,6 +11,7 @@ import '../../../core/units/units.dart';
 import '../../../core/voice/fake_voice_services.dart';
 import '../../../core/voice/speech_to_text.dart';
 import '../../../core/voice/voice_providers.dart';
+import '../../../data/database/app_database.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/widgets/bill_row.dart';
 import '../../../shared/widgets/demo_badge.dart';
@@ -34,7 +35,10 @@ class ListeningScreen extends ConsumerStatefulWidget {
   ConsumerState<ListeningScreen> createState() => _ListeningScreenState();
 }
 
-class _ListeningScreenState extends ConsumerState<ListeningScreen> {
+class _ListeningScreenState extends ConsumerState<ListeningScreen>
+    with WidgetsBindingObserver {
+  bool _asking = false;
+
   late final VoiceSessionController _session;
   late SpeechToText _stt;
 
@@ -42,6 +46,7 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
   void initState() {
     super.initState();
     _session = ref.read(voiceSessionControllerProvider.notifier);
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctrl = ref.read(voiceSessionControllerProvider.notifier);
       final scenarioId = widget.initialScenarioId;
@@ -52,12 +57,67 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
           return;
         }
       }
-      ctrl.startListening();
+      ctrl.startListening().then((_) => _askWhichCustomer());
     });
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Nobody is at the screen: close the voice connection.
+    if (state == AppLifecycleState.paused) _session.pauseForInput();
+  }
+
+  /// One popup at a time, until every unclear name has an answer.
+  Future<void> _askWhichCustomer() async {
+    if (_asking) return;
+    _asking = true;
+    while (mounted) {
+      final choices = ref.read(voiceSessionControllerProvider).choices;
+      if (choices.isEmpty) break;
+      final choice = choices.first;
+      // (true, null) is "new customer"; a null result is cancel.
+      final picked = await showDialog<(bool, Customer?)>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialog) => SimpleDialog(
+          title: Text('Which ${choice.spokenName}?'),
+          children: [
+            for (final c in choice.matches)
+              ListTile(
+                title: Text(c.name),
+                subtitle: Text(
+                  [
+                    if ((c.phone ?? '').isNotEmpty) c.phone!,
+                    '${formatInr(c.balanceDuePaise)} due',
+                  ].join(' · '),
+                ),
+                onTap: () => Navigator.pop(dialog, (true, c)),
+              ),
+            if (choice.canAddNew)
+              ListTile(
+                leading: const Icon(Icons.person_add_alt_1_rounded),
+                title: Text('New customer "${choice.spokenName}"'),
+                onTap: () => Navigator.pop(dialog, (true, null)),
+              ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
+      );
+      if (picked == null) {
+        await _session.dismissChoice(choice);
+      } else {
+        await _session.pickCustomer(choice, picked.$2);
+      }
+    }
+    _asking = false;
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     unawaited(_session.cancelListening(_stt));
     super.dispose();
   }
@@ -78,6 +138,7 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
         }
         return;
       }
+      if (next.choices.isNotEmpty) unawaited(_askWhichCustomer());
       final target = next.pendingNavigateTo;
       if (target != null) {
         ref
@@ -115,7 +176,7 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
     final needsAnswer =
         session.mode == VoiceSessionMode.needsAnswer || draft.hasDoubts;
 
-    final badgeText = switch (session.mode) {
+    final modeText = switch (session.mode) {
       VoiceSessionMode.tooNoisy => l10n.tooNoisy,
       VoiceSessionMode.thinking => l10n.thinking,
       VoiceSessionMode.needsAnswer =>
@@ -126,7 +187,11 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
       _ => l10n.listening,
     };
 
-    final dialState = switch (session.mode) {
+    final badgeText = session.micPaused ? 'Mic paused' : modeText;
+
+    final dialState = session.micPaused
+        ? VoiceDialState.idle
+        : switch (session.mode) {
       VoiceSessionMode.tooNoisy ||
       VoiceSessionMode.needsAnswer => VoiceDialState.needsAnswer,
       VoiceSessionMode.thinking => VoiceDialState.thinking,
@@ -309,6 +374,16 @@ class _ListeningScreenState extends ConsumerState<ListeningScreen> {
                             ? TijoriColors.primary
                             : TijoriColors.success,
                       ),
+                    ),
+                  ],
+
+                  if (session.micPaused) ...[
+                    const SizedBox(height: TijoriSpacing.sm),
+                    Text(
+                      'Mic paused. Answer on screen or tap the mic to speak.',
+                      textAlign: TextAlign.center,
+                      style: TijoriText.labelSm(context)
+                          .copyWith(color: TijoriColors.muted),
                     ),
                   ],
 

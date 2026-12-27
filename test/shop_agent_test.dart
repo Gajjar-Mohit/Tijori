@@ -147,6 +147,42 @@ void main() {
       expect(pending(), isEmpty);
     });
 
+    test('two Sureshes: ask which, with the mic closed until saved', () async {
+      for (final name in ['Suresh', 'Suresh Patel']) {
+        await repo.createCustomer(name: name);
+      }
+      final stt = container.read(speechToTextProvider);
+      await session.startListening();
+      await say(const [
+        KhataChange(
+          customerName: 'Suresh',
+          amountPaise: 50000,
+          isPayment: false,
+        ),
+      ]);
+      final choice = container
+          .read(voiceSessionControllerProvider)
+          .choices
+          .single;
+      expect(choice.matches, hasLength(2));
+      expect(choice.canAddNew, isFalse);
+      expect(pending(), isEmpty);
+      expect(stt.isListening, isFalse);
+
+      await session.pickCustomer(
+        choice,
+        choice.matches.firstWhere((c) => c.name == 'Suresh Patel'),
+      );
+      expect(stt.isListening, isFalse);
+      await session.confirmPending(pending().single.id);
+      expect(stt.isListening, isTrue);
+
+      final due = {
+        for (final c in await repo.getCustomers()) c.name: c.balanceDuePaise,
+      };
+      expect(due, {'Suresh': 0, 'Suresh Patel': 50000});
+    });
+
     test('stock in updates a product and adds a new one', () async {
       await say(const [
         StockIn([

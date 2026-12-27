@@ -141,7 +141,8 @@ Rules:
 - A customer ordering goods ("2 kilo cheeni, 1 litre tel") is add_bill_items. Goods arriving from a supplier ("maal aaya", "stock me daalo") is stock_in.
 - "udhaar", "khate mein likho" add to what a customer owes. "jama", "diye", "chukaya" from a customer is a payment.
 - Shop spending (bijli, chai, kiraya, delivery) is add_expense.
-- Use the exact product and customer names from the lists when they mean the same thing. Keep new names in Roman script.
+- Use the exact product names from the list when they mean the same thing. Keep new names in Roman script.
+- Give a customer's name exactly as much as was said, in Roman script. Never add a surname or choose between similar customers; the app asks the shopkeeper.
 - Use earlier turns and the current bill to understand "usko", "same", "woh wala", "ek aur".
 - If a needed name or amount is missing or unclear, call ask_back with one short question in the shopkeeper's language, Roman script.
 - Filler, greetings or talk not meant for you: call nothing.''';

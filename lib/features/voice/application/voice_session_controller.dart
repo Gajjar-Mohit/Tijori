@@ -20,6 +20,7 @@ import '../../../data/repositories/shop_repository.dart';
 import '../../../data/sarvam/sarvam_shop_agent.dart';
 import '../../billing/application/bill_draft_controller.dart';
 import '../../billing/domain/bill_draft.dart';
+import 'customer_choice.dart';
 import 'pending_action.dart';
 
 /// Items dictated for the supplier order list, picked up by that screen.
@@ -53,6 +54,8 @@ class VoiceSessionState {
     this.summaryRequestedSeq = 0,
     this.lastCommand,
     this.pending = const [],
+    this.choices = const [],
+    this.micPaused = false,
   });
 
   final VoiceSessionMode mode;
@@ -69,6 +72,12 @@ class VoiceSessionState {
   /// Changes waiting for a tap. Nothing here is saved yet.
   final List<PendingAction> pending;
 
+  /// Names waiting for the shopkeeper to pick the right customer.
+  final List<CustomerChoice> choices;
+
+  /// The voice connection is closed until the shopkeeper has answered.
+  final bool micPaused;
+
   VoiceSessionState copyWith({
     VoiceSessionMode? mode,
     String? transcript,
@@ -78,6 +87,8 @@ class VoiceSessionState {
     int? summaryRequestedSeq,
     VoiceCommand? lastCommand,
     List<PendingAction>? pending,
+    List<CustomerChoice>? choices,
+    bool? micPaused,
   }) {
     return VoiceSessionState(
       mode: mode ?? this.mode,
@@ -89,6 +100,8 @@ class VoiceSessionState {
       summaryRequestedSeq: summaryRequestedSeq ?? this.summaryRequestedSeq,
       lastCommand: lastCommand ?? this.lastCommand,
       pending: pending ?? this.pending,
+      choices: choices ?? this.choices,
+      micPaused: micPaused ?? this.micPaused,
     );
   }
 }
@@ -104,6 +117,8 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
   String _committed = '';
   bool _active = true;
   final List<(String, String)> _history = [];
+  Future<void>? _stopping;
+  bool _resume = false;
 
   @override
   VoiceSessionState build() {
@@ -118,13 +133,49 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
       final before = previous?.value?.activeStoreId;
       if (before != null && before != next.value?.activeStoreId) {
         _history.clear();
-        state = state.copyWith(pending: const [], message: '');
+        state = state.copyWith(
+          pending: const [],
+          choices: const [],
+          message: '',
+        );
+      }
+    });
+    // Answering a question on the bill by tap ends the wait.
+    ref.listen(billDraftControllerProvider, (previous, next) {
+      if ((previous?.hasDoubts ?? false) && !next.hasDoubts) {
+        unawaited(_resumeIfClear());
       }
     });
     return const VoiceSessionState();
   }
 
+  /// Closes the voice connection while the app waits for the shopkeeper.
+  void pauseForInput() {
+    final stt = ref.read(speechToTextProvider);
+    if (!stt.isListening || _stopping != null) return;
+    _resume = true;
+    state = state.copyWith(micPaused: true);
+    _stopping = stt.stop().whenComplete(() => _stopping = null);
+  }
+
+  /// Reconnects by itself once every card and popup has been answered.
+  Future<void> _resumeIfClear() async {
+    if (!_resume ||
+        !_active ||
+        state.pending.isNotEmpty ||
+        state.choices.isNotEmpty ||
+        ref.read(billDraftControllerProvider).hasDoubts) {
+      return;
+    }
+    final message = state.message;
+    await startListening();
+    state = state.copyWith(message: message);
+  }
+
   Future<void> startListening() async {
+    _resume = false;
+    // A connection that is still closing would swallow the new start.
+    await _stopping;
     final stt = ref.read(speechToTextProvider);
     _active = true;
     if (!stt.isListening) _committed = '';
@@ -134,14 +185,18 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
       transcript: _committed,
       message: '',
       clearNavigation: true,
+      micPaused: false,
     );
     await stt.start();
   }
 
   Future<void> stopListening() async {
     final stt = ref.read(speechToTextProvider);
+    _resume = false;
+    await _stopping;
     await stt.stop();
     await _queue;
+    state = state.copyWith(micPaused: false);
     if (state.mode == VoiceSessionMode.listening) {
       state = state.copyWith(mode: VoiceSessionMode.idle);
     }
@@ -150,6 +205,8 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
   /// Closes the mic when the screen goes away and ignores late results.
   Future<void> cancelListening(SpeechToText stt) async {
     _active = false;
+    _resume = false;
+    await _stopping;
     await stt.stop();
   }
 
@@ -207,7 +264,8 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
       case PartialTranscriptEvent(:final text):
         state = state.copyWith(
           // Keep an open question visible while the user is still talking.
-          mode: state.mode == VoiceSessionMode.needsAnswer
+          // A late partial must not show a paused mic as listening.
+          mode: state.mode == VoiceSessionMode.needsAnswer || state.micPaused
               ? null
               : VoiceSessionMode.listening,
           transcript: '$_committed $text'.trim(),
@@ -404,18 +462,14 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
         replies.add('No bill items yet');
       } else if (draft.hasDoubts) {
         ask('Answer the highlighted question first');
-      } else if (state.pending.isEmpty) {
+      } else if (state.pending.isEmpty && state.choices.isEmpty) {
         navigate = '/confirm';
       }
     }
 
     final reply = replies.join('\n');
     if (actions.isNotEmpty) {
-      _history.add((
-        transcript,
-        reply.isEmpty ? 'Done' : reply,
-      ));
-      if (_history.length > 6) _history.removeAt(0);
+      _remember(transcript, reply.isEmpty ? 'Done' : reply);
     }
 
     if (summary) {
@@ -432,6 +486,9 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
   }
 
   void _finish(String message, {bool asking = false, String? navigate}) {
+    if (asking || state.pending.isNotEmpty || state.choices.isNotEmpty) {
+      pauseForInput();
+    }
     final listening = ref.read(speechToTextProvider).isListening;
     state = state.copyWith(
       mode: asking
@@ -552,21 +609,34 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
     reply('Updated ${line.name}');
   }
 
+  static const _honorifics = {'bhai', 'ji', 'ben', 'bhabhi', 'kaka', 'seth'};
+
+  /// Everyone the spoken name could mean. More than one means: ask.
   Future<List<Customer>> _findCustomers(String name) async {
     final all = await ref.read(shopRepositoryProvider).getCustomers();
     final query = name.trim().toLowerCase();
+    var words = query.split(RegExp(r'\s+'));
     final exact = all.where((c) => c.name.toLowerCase() == query).toList();
-    if (exact.isNotEmpty) return exact;
+    // A full name is specific enough; a first name alone is not.
+    if (words.length > 1 && exact.isNotEmpty) return exact;
     // Whole words only: "Ram" must never match "Ramesh".
-    final words = query.split(RegExp(r'\s+'));
-    return all.where((c) {
+    List<Customer> having(List<String> wanted) => all.where((c) {
       final own = c.name.toLowerCase().split(RegExp(r'\s+'));
-      return words.every(own.contains);
+      return wanted.every(own.contains);
     }).toList();
+    final found = having(words);
+    if (found.isNotEmpty) return found;
+    words = [
+      for (final w in words)
+        if (!_honorifics.contains(w)) w,
+    ];
+    return words.isEmpty ? const [] : having(words);
   }
 
-  String _which(List<Customer> matches) =>
-      'Which one: ${matches.take(3).map((c) => c.name).join(' or ')}?';
+  void _choose(CustomerChoice choice) {
+    state = state.copyWith(choices: [...state.choices, choice]);
+    pauseForInput();
+  }
 
   Future<void> _setPayment(
     SetBillPayment payment,
@@ -590,7 +660,10 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
       drafts.setCustomer(matches.single);
       reply('Customer: ${matches.single.name}');
     } else if (matches.length > 1) {
-      ask(_which(matches));
+      _choose(
+        CustomerChoice(spokenName: name, matches: matches, forBill: true),
+      );
+      reply('Which $name?');
     } else {
       reply('$name is new: add them on the bill screen');
     }
@@ -617,10 +690,21 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
   ) async {
     final matches = await _findCustomers(change.customerName);
     if (matches.length > 1) {
-      ask(_which(matches));
+      _choose(
+        CustomerChoice(
+          spokenName: change.customerName,
+          matches: matches,
+          khata: change,
+        ),
+      );
+      reply('Which ${change.customerName}?');
       return;
     }
-    final customer = matches.firstOrNull;
+    _proposeKhataFor(change, matches.firstOrNull);
+    reply('Check and tap Save');
+  }
+
+  void _proposeKhataFor(KhataChange change, Customer? customer) {
     final name = customer?.name ?? change.customerName;
     _propose(
       PendingKhata(
@@ -635,7 +719,43 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
           p.isPayment == change.isPayment &&
           p.customerName.toLowerCase() == name.toLowerCase(),
     );
-    reply('Check and tap Save');
+  }
+
+  /// The answer to the "which customer?" popup. Null means a new customer.
+  Future<void> pickCustomer(CustomerChoice choice, Customer? customer) async {
+    if (!state.choices.contains(choice)) return;
+    state = state.copyWith(
+      choices: [...state.choices]..remove(choice),
+    );
+    final khata = choice.khata;
+    if (khata != null) {
+      _proposeKhataFor(khata, customer);
+      state = state.copyWith(message: 'Check and tap Save');
+    } else if (customer != null) {
+      if (choice.forBill) {
+        ref.read(billDraftControllerProvider.notifier).setCustomer(customer);
+        state = state.copyWith(message: 'Customer: ${customer.name}');
+      } else {
+        state = state.copyWith(message: _due(customer));
+      }
+    }
+    if (customer != null) _remember('(picked)', 'Customer: ${customer.name}');
+    await _resumeIfClear();
+  }
+
+  Future<void> dismissChoice(CustomerChoice choice) async {
+    state = state.copyWith(
+      choices: [...state.choices]..remove(choice),
+      message: 'Cancelled',
+    );
+    await _resumeIfClear();
+  }
+
+  String _due(Customer c) => '${c.name}: ${formatInr(c.balanceDuePaise)} due';
+
+  void _remember(String said, String did) {
+    _history.add((said, did));
+    if (_history.length > 6) _history.removeAt(0);
   }
 
   Future<void> _proposeStock(
@@ -739,28 +859,32 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
     }
     final matches = await _findCustomers(name);
     if (matches.isEmpty) return 'No customer named $name';
-    return matches
-        .take(3)
-        .map((c) => '${c.name}: ${formatInr(c.balanceDuePaise)} due')
-        .join('\n');
+    if (matches.length == 1) return _due(matches.single);
+    _choose(CustomerChoice(spokenName: name, matches: matches));
+    return 'Which $name?';
   }
 
-  void dismissPending(String id) {
+  void _removePending(String id) {
     state = state.copyWith(
       pending: state.pending.where((p) => p.id != id).toList(),
     );
+  }
+
+  Future<void> dismissPending(String id) async {
+    _removePending(id);
+    await _resumeIfClear();
   }
 
   /// Saves one card. It leaves the list first, so a second tap does nothing.
   Future<void> confirmPending(String id) async {
     final action = state.pending.where((p) => p.id == id).firstOrNull;
     if (action == null) return;
-    dismissPending(id);
+    _removePending(id);
     try {
       await _save(action);
-      _history.add(('(tapped Save)', 'Saved: ${action.title}'));
-      if (_history.length > 6) _history.removeAt(0);
+      _remember('(tapped Save)', 'Saved: ${action.title}');
       state = state.copyWith(message: 'Saved: ${action.title}');
+      await _resumeIfClear();
     } catch (e) {
       AppLogger.warn('VoiceSession', 'Save failed: ${e.runtimeType}');
       state = state.copyWith(
@@ -784,7 +908,10 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
       case PendingKhata():
         await ref.read(appDatabaseProvider).transaction(() async {
           var customerId = action.customerId;
-          customerId ??= (await _findCustomers(action.customerName))
+          // Only an exact name: a looser match could charge the wrong person.
+          final wanted = action.customerName.toLowerCase();
+          customerId ??= (await repo.getCustomers())
+              .where((c) => c.name.toLowerCase() == wanted)
               .firstOrNull
               ?.id;
           customerId ??= (await repo.createCustomer(
