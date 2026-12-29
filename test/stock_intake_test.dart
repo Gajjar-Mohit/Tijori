@@ -446,6 +446,37 @@ void main() {
       },
     );
 
+    test(
+      'saveBillingSellingPrice creates or fills missing price without overwriting',
+      () async {
+        final store = await repo.createStore(
+          name: 'Shop',
+          category: 'kirana',
+          seedStarterItems: false,
+        );
+        final createdId = await repo.saveBillingSellingPrice(
+          storeId: store.id,
+          name: 'Tata sampann tur dal',
+          unit: MeasureUnit.weight,
+          sellingPricePaise: 14500,
+        );
+        expect(createdId, isNotNull);
+        final saved = (await repo.getProducts(storeId: store.id)).single;
+        expect(saved.sellingPricePaise, 14500);
+
+        // Existing non-zero price is preserved even if called with a new price.
+        final sameId = await repo.saveBillingSellingPrice(
+          storeId: store.id,
+          name: 'tata sampann tur dal',
+          unit: MeasureUnit.weight,
+          sellingPricePaise: 19900,
+        );
+        expect(sameId, createdId);
+        final kept = (await repo.getProducts(storeId: store.id)).single;
+        expect(kept.sellingPricePaise, 14500);
+      },
+    );
+
     test('saveBillingSellingPrice creates or fills missing price without overwriting', () async {
       final store = await repo.createStore(
         name: 'Shop',
@@ -532,6 +563,37 @@ void main() {
         } finally {
           speaker.dispose();
         }
+      },
+    );
+
+    test(
+      'saveBillingSellingPrice creates or fills missing price without overwriting',
+      () async {
+        final store = await repo.createStore(
+          name: 'Shop',
+          category: 'kirana',
+          seedStarterItems: false,
+        );
+        final createdId = await repo.saveBillingSellingPrice(
+          storeId: store.id,
+          name: 'Tata sampann tur dal',
+          unit: MeasureUnit.weight,
+          sellingPricePaise: 14500,
+        );
+        expect(createdId, isNotNull);
+        final saved = (await repo.getProducts(storeId: store.id)).single;
+        expect(saved.sellingPricePaise, 14500);
+
+        // Existing non-zero price is preserved even if called with a new price.
+        final sameId = await repo.saveBillingSellingPrice(
+          storeId: store.id,
+          name: 'tata sampann tur dal',
+          unit: MeasureUnit.weight,
+          sellingPricePaise: 19900,
+        );
+        expect(sameId, createdId);
+        final kept = (await repo.getProducts(storeId: store.id)).single;
+        expect(kept.sellingPricePaise, 14500);
       },
     );
 
